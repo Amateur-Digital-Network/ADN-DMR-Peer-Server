@@ -4,6 +4,56 @@ All notable changes to **adn-server** are documented here.
 
 <!-- version list -->
 
+## v2.7.1 (2026-11-29)
+
+### Bug Fixes
+
+- Name the server and its version in the User-Agent of every download
+  ([`4183b28`](https://github.com/Amateur-Digital-Network/ADN-DMR-Peer-Server/commit/4183b28b2efdff5f2fe1d3c357c1863dc06709e3))
+
+- **aliases**: A failed download no longer costs the list we had
+  ([`2510e61`](https://github.com/Amateur-Digital-Network/ADN-DMR-Peer-Server/commit/2510e61e49d5cc1391460975a92f8f54a6440cb6))
+
+- **db**: Reconnect MySQL pools after MariaDB drops connections
+  ([`1bd9d17`](https://github.com/Amateur-Digital-Network/ADN-DMR-Peer-Server/commit/1bd9d170249954a7a810b68d9ce32815781395c0))
+
+- **obp**: VALIDATE_SERVER_IDS does not refuse every server while the list never loaded
+  ([`a2932d3`](https://github.com/Amateur-Digital-Network/ADN-DMR-Peer-Server/commit/a2932d366e78410575dac82f3beceed35b1b96e4))
+
+- **routing**: Resume a silently activated stream once the blocking QSO ends
+  ([`834ebc2`](https://github.com/Amateur-Digital-Network/ADN-DMR-Peer-Server/commit/834ebc24d354a50c94ec300b47d4c4987982991e))
+
+- **routing**: Review of the silent-stream resume
+  ([`9cdf7c6`](https://github.com/Amateur-Digital-Network/ADN-DMR-Peer-Server/commit/9cdf7c6afd4e03e814fe0152cc3f676b8b3750e2))
+
+### Continuous Integration
+
+- Actions on Node 24
+  ([`058be24`](https://github.com/Amateur-Digital-Network/ADN-DMR-Peer-Server/commit/058be243e5ad87764083ea1d32c105ee78116960))
+
+- **docker**: Build and push the Docker image (develop, releases)
+  ([`ddc23ec`](https://github.com/Amateur-Digital-Network/ADN-DMR-Peer-Server/commit/ddc23eccc3dbe9ee1f715c4dead89fe5355f8471))
+
+- **docker**: Build the exact commit
+  ([`283fea1`](https://github.com/Amateur-Digital-Network/ADN-DMR-Peer-Server/commit/283fea1f3b4c88a2479191b707552facc96aec84))
+
+### Documentation
+
+- Install with ADN-Install and choose the version (stable, develop, X.Y.Z)
+  ([`a104464`](https://github.com/Amateur-Digital-Network/ADN-DMR-Peer-Server/commit/a10446412fe099fa0cf09ecb2a8b0b5b265db53a))
+
+- README installs the stable release, ADN-Install README for the rest
+  ([`c7e08eb`](https://github.com/Amateur-Digital-Network/ADN-DMR-Peer-Server/commit/c7e08eb570ac78152894d57f91b1fb9a263fc2be))
+
+- README mentions version 2.7.0
+  ([`82a4a95`](https://github.com/Amateur-Digital-Network/ADN-DMR-Peer-Server/commit/82a4a955c257a598d5c52dbb8669c0b8e25ba8e8))
+
+### Performance Improvements
+
+- **aliases**: Download alias lists gzip-compressed
+  ([`001e6fd`](https://github.com/Amateur-Digital-Network/ADN-DMR-Peer-Server/commit/001e6fde8facd1023dd59f3b162914c6329e62e0))
+
+
 ## v2.7.0 (2026-11-18)
 
 ### Bug Fixes
