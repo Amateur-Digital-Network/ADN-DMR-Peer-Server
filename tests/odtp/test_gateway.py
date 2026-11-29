@@ -1,5 +1,6 @@
 """ODTP gateway end to end: terminal -> gateway -> real HBP MASTER, and back."""
 
+import hashlib
 import logging
 import os
 import struct
@@ -11,7 +12,7 @@ from adn_server.domain import odtp
 from adn_server.domain.dmr.frames import DmrdStream, voice_bits
 from adn_server.domain.dmrd import parse_dmrd_header
 from adn_server.infrastructure.odtp.callsigns import CallsignFile
-from tests.support.odtp_stack import PEER, TERMINAL_ID, Stack
+from tests.support.odtp_stack import PASSWORD, PEER, TERMINAL_ID, Stack
 
 RADIO = 2140001
 
@@ -306,3 +307,42 @@ def test_callsign_file_looks_up_without_loading(tmp_path):
     assert later(2130035) == ""
     (tmp_path / "later.json").write_text('{"results":[{"id":2130035,"callsign":"C31AG"}]}')
     assert later(2130035) == "C31AG", "a missing file is looked at again"
+
+
+# ── the HBP status-probe ID: a challenge proves the gateway and its MASTER are up ──
+
+PROBE = odtp.STATUS_PROBE_ID.to_bytes(4, "big")
+
+
+def _probe(stack, port=54000):
+    probe = stack.terminal(port)
+    probe.send(odtp.KEEP_ALIVE, struct.pack("<IB", odtp.STATUS_PROBE_ID, odtp.SERVICE_OPEN_TERMINAL) + b"status-probe")
+    return probe
+
+
+def test_the_status_probe_gets_the_challenge_and_never_logs_in(caplog):
+    stack = Stack()
+    with caplog.at_level(logging.INFO):
+        probe = _probe(stack)
+    assert [t for t, _ in probe.inbox] == [odtp.CHALLENGE]
+    assert not stack.gw.sessions and not stack.net.links, "nothing left open in the gateway"
+    assert stack.net.peer(PROBE)["CONNECTION"] == "CHALLENGE_SENT"
+    assert [r.getMessage() for r in caplog.records if "dropped" in r.getMessage()] == [
+        f"(ODTP) terminal {odtp.STATUS_PROBE_ID}/? 198.51.100.7:54000 dropped: status probe answered"
+    ]
+
+    salt = probe.got(odtp.CHALLENGE)[0]
+    probe.send(odtp.AUTHENTICATION, hashlib.sha256(salt + PASSWORD).digest())
+    assert [t for t, _ in probe.inbox] == [odtp.CHALLENGE]
+    assert stack.net.peer(PROBE)["CONNECTION"] == "CHALLENGE_SENT", "the right password does not log it in"
+
+
+def test_a_refused_status_probe_gets_a_close_and_a_refused_terminal_still_silence():
+    stack = Stack()
+    stack.net.master._config["MAX_PEERS"] = 0  # the MASTER refuses every login
+    probe = _probe(stack)
+    assert [t for t, _ in probe.inbox] == [odtp.CLOSE] and not stack.gw.sessions
+
+    term = stack.terminal(50001)
+    term.login()
+    assert not term.inbox and not stack.gw.sessions

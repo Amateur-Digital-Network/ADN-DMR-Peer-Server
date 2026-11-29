@@ -53,6 +53,13 @@ keep-alive de Open DMR Terminal no abre sesión ni gasta login, ni tampoco un ID
 arrancar. Los cambios requieren reiniciar (`SIGHUP` se ignora; `SIGUSR2`
 reabre los logs).
 
+Una sonda de estado puede saber desde afuera si el gateway y su MASTER están
+arriba: un keep-alive con el ID `4294967295` (el ID de sonda de estado de HBP,
+que todo MASTER acepta) recibe el CHALLENGE del MASTER, y la sesión termina ahí;
+nunca inicia sesión. Si el MASTER lo rechaza, la sonda recibe un CLOSE. Los
+terminales siguen recibiendo silencio cuando se rechaza su login, igual que en
+BrandMeister.
+
 ## Arranque
 
 ```bash

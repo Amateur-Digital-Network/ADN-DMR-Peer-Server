@@ -110,6 +110,7 @@ class TerminalSession:
         self.state = SessionState.NEW
         self.dmr_id = 0
         self.login_peer_id = 0  # the terminal logged in with a 9-digit peer ID, used as is
+        self.probe = False
         self.suffix = gw.settings.peer_suffix
         self.description = ""
         self.since = self.last_rx = gw.clock.now()
@@ -207,24 +208,15 @@ class TerminalSession:
         if parsed is None:
             return
         number, service, self.description = parsed
-        if service != odtp.SERVICE_OPEN_TERMINAL or not 0 < number < 1_000_000_000:
+        if service == odtp.SERVICE_OPEN_TERMINAL and number == odtp.STATUS_PROBE_ID:
+            self.probe = True
+            self.login_peer_id = number
+        elif service != odtp.SERVICE_OPEN_TERMINAL or not 0 < number < 1_000_000_000:
             logger.info("(ODTP) %s: not an Open DMR Terminal (service 0x%02x, ID %s)", self, service, number)
             return
-        dmr_id = number // 100 if number >= 100_000_000 else number  # a 9-digit login is DMR ID x 100 + 2 digits
-        if dmr_id > 0xFFFFFF:
-            logger.info("(ODTP) %s: ID %s is not a DMR ID", self, number)
+        elif not self._identify(number):
             return
-        self.dmr_id = dmr_id
-        if number >= 100_000_000:
-            self.login_peer_id = number
-        else:
-            old = self.gw.sessions_by_key.get(number)
-            if old is not None:
-                # The MASTER drops a connected peer when its ID logs in again: a second session
-                # takes the other suffix and replaces the first only once the MASTER accepts it.
-                s = self.gw.settings
-                self.suffix = s.alt_suffix if old.suffix == s.peer_suffix else s.peer_suffix
-        callsign = self.gw.callsigns(self.dmr_id)
+        callsign = "" if self.probe else self.gw.callsigns(self.dmr_id)
         self._config = {
             "RADIO_ID": self.peer_id, "CALLSIGN": _field(callsign, 8), "RX_FREQ": _field("000000000", 9),
             "TX_FREQ": _field("000000000", 9), "TX_POWER": _field("01", 2), "COLORCODE": _field("01", 2),
@@ -246,11 +238,30 @@ class TerminalSession:
         self.since = self.gw.clock.now()
         self.peer_login.tick(self.gw.settings.max_missed)
 
+    def _identify(self, number: int) -> bool:
+        dmr_id = number // 100 if number >= 100_000_000 else number  # a 9-digit login is DMR ID x 100 + 2 digits
+        if dmr_id > 0xFFFFFF:
+            logger.info("(ODTP) %s: ID %s is not a DMR ID", self, number)
+            return False
+        self.dmr_id = dmr_id
+        if number >= 100_000_000:
+            self.login_peer_id = number
+        else:
+            old = self.gw.sessions_by_key.get(number)
+            if old is not None:
+                # The MASTER drops a connected peer when its ID logs in again: a second session
+                # takes the other suffix and replaces the first only once the MASTER accepts it.
+                s = self.gw.settings
+                self.suffix = s.alt_suffix if old.suffix == s.peer_suffix else s.peer_suffix
+        return True
+
     def _salt(self, salt: bytes) -> None:
         """The MASTER's salt is the terminal's challenge; its answer comes back as AUTHENTICATION."""
         if self.state is SessionState.OPENING:
             self.state = SessionState.CHALLENGED
             self.send(odtp.CHALLENGE, salt)
+            if self.probe:  # the challenge is all a probe asks; it never logs in
+                self.gw.drop(self, "status probe answered", notify=False)
 
     def _subscribe(self, payload: bytes, *, add: bool) -> None:
         parsed = odtp.parse_subscription(payload)
@@ -318,13 +329,17 @@ class TerminalSession:
             return
         before = self._stats.get("CONNECTION")
         self.peer_login.datagram(data[:4], data)
+        if self.state is SessionState.CLOSED:
+            return
         after = self._stats.get("CONNECTION")
         if after == "YES" and before != "YES":
             self._master_up()
         elif after == "NO" and before != "NO":
             if self.state is SessionState.UP:
                 self.gw.drop(self, "MASTER dropped the peer")
-            else:  # silence to the terminal, as BrandMeister does
+            else:  # silence to the terminal, as BrandMeister does; a probe gets a CLOSE
+                if self.probe:
+                    self.send(odtp.CLOSE)
                 what = "wrong password" if before == "AUTHENTICATED" else f"refused ({before})"
                 if before == "CONFIG-SENT" and not self._config["CALLSIGN"].strip():
                     what += f": no callsign for DMR ID {self.dmr_id} in SUBSCRIBERS_FILE"

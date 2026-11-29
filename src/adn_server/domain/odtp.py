@@ -50,6 +50,8 @@ LOCATION_REPORT = 0x0A20
 
 FLAG_REAL_TIME_1 = 1
 SERVICE_OPEN_TERMINAL = 0x21
+# The HBP status-probe radio ID: every MASTER takes its login, whatever its ACL.
+STATUS_PROBE_ID = 0xFFFFFFFF
 SESSION_TYPE_GROUP_VOICE = 7
 # Real-time data has its own sequence; the flag goes up to the audio frame (embedded data counts
 # with the voice but carries no flag, as Z3DMR sends it).
