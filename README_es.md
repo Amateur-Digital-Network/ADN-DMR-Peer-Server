@@ -4,6 +4,15 @@
 
 Servidor puente de conferencia DMR de ADN. La configuración es YAML; el código sigue arquitectura limpia (domain, application, infrastructure). v2 agrega **PROXY** integrado, enrutamiento **SubscriptionStore**, report v2 hacia el monitor, y un punto de entrada unificado **`adn-server.py`** (`--echo`, `--doctor`, `--no-proxy`). Ver [CHANGELOG.md](CHANGELOG.md).
 
+## Instalar con ADN-Install
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/ce5rpy/ADN-Install/master/docker-install.sh | sudo bash   # Docker
+curl -fsSL https://raw.githubusercontent.com/ce5rpy/ADN-Install/master/install.sh | sudo bash          # bare metal
+```
+
+Para más opciones, ver el [README de ADN-Install](https://github.com/ce5rpy/ADN-Install).
+
 ## Licencia
 
 GPL v3. Derivado de FreeDMR / HBlink.
