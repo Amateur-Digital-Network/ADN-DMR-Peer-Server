@@ -59,7 +59,9 @@ jobs:
           REF: ${{ inputs.ref || github.ref_name }}
           VERSION: ${{ inputs.version }}
           LATEST: ${{ inputs.latest }}
-          PUSH_SHA: ${{ github.event_name == 'push' && github.sha || '' }}
+          # Only a push to develop builds the pushed commit; a release (called from
+          # release.yml, also a push event) must build the release tag's commit.
+          PUSH_SHA: ${{ github.event_name == 'push' && !inputs.version && github.sha || '' }}
         run: |
           set -euo pipefail
           url="https://github.com/${GITHUB_REPOSITORY}.git"
