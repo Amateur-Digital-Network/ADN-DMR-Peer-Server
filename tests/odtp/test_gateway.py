@@ -59,6 +59,7 @@ def test_voice_both_ways_and_subscriptions():
         term.send(odtp.VOICE_HEADER, odtp.voice_header(666, 9999999, False))
     term.send(odtp.DMR_AUDIO_FRAME, ambe)
     term.send(odtp.VOICE_TERMINATOR)
+    stack.advance(0.1)
     frames = [parse_dmrd_header(f) for f in stack.net.dmrd]
     assert [(h.frame_type, h.dtype_vseq) for h in frames] == [(2, 1)] * 3 + [(1, 0), (2, 2)]
     assert {(int.from_bytes(h.rf_src, "big"), int.from_bytes(h.dst_id, "big"), h.slot, h.peer_id) for h in frames} == {
@@ -96,16 +97,169 @@ def test_rx_ends_one_second_after_the_last_frame_without_a_terminator():
     assert len(term.got(odtp.VOICE_HEADER)) == 2 and len(term.got(odtp.VOICE_TERMINATOR)) == 2
 
 
-def test_tx_ends_one_second_after_the_apps_last_frame():
+def test_tx_ends_three_seconds_after_the_apps_last_frame():
     stack, term = _up()
     term.send(odtp.VOICE_HEADER, odtp.voice_header(666, TERMINAL_ID, False))
     term.send(odtp.DMR_AUDIO_FRAME, os.urandom(27))
-    stack.advance(0.9)
+    stack.advance(2.9)
     term.send(odtp.DMR_AUDIO_FRAME, os.urandom(27))
-    stack.advance(0.9)
+    stack.advance(2.9)
     assert [parse_dmrd_header(f).dtype_vseq for f in stack.net.dmrd][-1] != 2, "still talking"
     stack.advance(0.2)  # no gateway tick: the call's own timer
     assert parse_dmrd_header(stack.net.dmrd[-1]).dtype_vseq == 2 and stack.gw.sessions_by_key[TERMINAL_ID].uplink is None
+
+
+def _voice_frames(stack):
+    return [f for f in stack.net.dmrd if parse_dmrd_header(f).frame_type != 2]
+
+
+class _Timed(list):
+    """``net.dmrd`` that also keeps when each packet left, to check the MASTER's PacketControl rate."""
+
+    def __init__(self, clock):
+        super().__init__()
+        self.clock, self.times = clock, []
+
+    def append(self, packet):
+        super().append(packet)
+        self.times.append(self.clock.now())
+
+
+def _timed(stack):
+    stack.net.dmrd = _Timed(stack.clock)
+    return stack.net.dmrd
+
+
+def _session(stack):
+    return stack.gw.sessions_by_key[TERMINAL_ID]
+
+
+def test_a_stalled_app_keeps_its_call_and_the_backlog_goes_through_in_order():
+    """Mobile data: 1.3 s without frames, then the backlog at once. One call, nothing lost or reordered.
+
+    Inside one stream the backlog cannot beat the rate the app produced it at, so it is not paced."""
+    stack, term = _up()
+    term.send(odtp.VOICE_HEADER, odtp.voice_header(666, TERMINAL_ID, False))
+    for _ in range(10):
+        term.send(odtp.DMR_AUDIO_FRAME, os.urandom(27))
+        stack.advance(0.06)
+    stack.advance(1.3)
+    for _ in range(22):  # the backlog arrives together
+        term.send(odtp.DMR_AUDIO_FRAME, os.urandom(27))
+    assert len(_voice_frames(stack)) == 32, "straight through"
+    term.send(odtp.VOICE_TERMINATOR)
+    frames = [parse_dmrd_header(f) for f in stack.net.dmrd]
+    assert [h.dtype_vseq for h in frames if h.frame_type == 2] == [1, 1, 1, 2], "one call"
+    assert [h.seq for h in frames] == sorted(h.seq for h in frames)
+
+
+def test_audio_after_an_idle_end_resumes_the_call():
+    stack, term = _up()
+    term.send(odtp.VOICE_HEADER, odtp.voice_header(666, TERMINAL_ID, False))
+    term.send(odtp.DMR_AUDIO_FRAME, os.urandom(27))
+    stack.advance(3.5)  # longer than the idle wait: the call ends
+    assert _session(stack).uplink is None
+    term.send(odtp.DMR_AUDIO_FRAME, os.urandom(27))
+    term.send(odtp.VOICE_TERMINATOR)
+    stack.advance(0.5)
+    frames = [parse_dmrd_header(f) for f in stack.net.dmrd]
+    assert [h.dtype_vseq for h in frames if h.frame_type == 2] == [1, 1, 1, 2, 1, 1, 1, 2]
+    assert {int.from_bytes(h.dst_id, "big") for h in frames} == {666}
+    assert len({h.stream_id for h in frames}) == 2, "a new stream for the resumed part"
+
+
+def test_a_resumed_call_is_paced_under_the_masters_rate_limit():
+    """A resumed call is a new stream with the backlog at once: unpaced, PacketControl would drop it."""
+    stack, term = _up()
+    term.send(odtp.VOICE_HEADER, odtp.voice_header(666, TERMINAL_ID, False))
+    term.send(odtp.DMR_AUDIO_FRAME, os.urandom(27))
+    stack.advance(3.5)
+    sent = _timed(stack)
+    for _ in range(60):  # 3.6 s of audio held by the network
+        term.send(odtp.DMR_AUDIO_FRAME, os.urandom(27))
+    assert len(sent) == 1, "the first header now, the rest in turn"
+    for _ in range(50):
+        stack.advance(0.06)
+        term.send(odtp.DMR_AUDIO_FRAME, os.urandom(27))  # and the app keeps talking in real time
+    term.send(odtp.VOICE_TERMINATOR)
+    stack.advance(5.0)
+    kinds = [(h.frame_type, h.dtype_vseq) for h in map(parse_dmrd_header, sent)]
+    assert len(sent) == 3 + 110 + 1 and kinds[:3] == [(2, 1)] * 3 and kinds[-1] == (2, 2), "nothing lost"
+    assert len({parse_dmrd_header(f).stream_id for f in sent}) == 1
+    start = sent.times[0]
+    for n, t in enumerate(sent.times[1:], 2):  # hbp_forward.PacketControl: packets / (now - RX_START)
+        assert n <= 18 or n / (t - start) <= 25, f"packet {n} at {t - start:.2f} s"
+
+
+def test_closing_mid_call_still_sends_the_queued_frames_and_the_terminator():
+    stack, term = _up()
+    term.send(odtp.VOICE_HEADER, odtp.voice_header(666, TERMINAL_ID, False))
+    term.send(odtp.DMR_AUDIO_FRAME, os.urandom(27))
+    stack.advance(0.02)
+    term.send(odtp.DMR_AUDIO_FRAME, os.urandom(27))
+    term.send(odtp.CLOSE)
+    kinds = [(h.frame_type, h.dtype_vseq) for h in map(parse_dmrd_header, stack.net.dmrd)]
+    assert kinds == [(2, 1)] * 3 + [(1, 0), (0, 1), (2, 2)]
+
+
+def test_closing_a_resumed_call_flushes_its_backlog_before_the_link_goes():
+    stack, term = _up()
+    term.send(odtp.VOICE_HEADER, odtp.voice_header(666, TERMINAL_ID, False))
+    term.send(odtp.DMR_AUDIO_FRAME, os.urandom(27))
+    stack.advance(3.5)
+    n = len(stack.net.dmrd)
+    for _ in range(10):
+        term.send(odtp.DMR_AUDIO_FRAME, os.urandom(27))
+    stack.gw.drop(_session(stack), "keep-alive timeout")
+    stack.advance(1.0)
+    kinds = [(h.frame_type, h.dtype_vseq) for h in map(parse_dmrd_header, stack.net.dmrd[n:])]
+    assert len(kinds) == 3 + 10 + 1 and kinds[:3] == [(2, 1)] * 3 and kinds[-1] == (2, 2)
+
+
+def test_a_new_call_never_overtakes_the_previous_ones_terminator():
+    stack, term = _up()
+    term.send(odtp.VOICE_HEADER, odtp.voice_header(666, TERMINAL_ID, False))
+    term.send(odtp.DMR_AUDIO_FRAME, os.urandom(27))
+    stack.advance(3.5)
+    for _ in range(6):  # a resumed (paced) call to 666 with a backlog
+        term.send(odtp.DMR_AUDIO_FRAME, os.urandom(27))
+    term.send(odtp.VOICE_HEADER, odtp.voice_header(777, TERMINAL_ID, False))
+    term.send(odtp.DMR_AUDIO_FRAME, os.urandom(27))
+    term.send(odtp.VOICE_TERMINATOR)
+    stack.advance(2.0)
+    calls = [(int.from_bytes(h.dst_id, "big"), h.frame_type, h.dtype_vseq) for h in map(parse_dmrd_header, stack.net.dmrd)]
+    term_666 = max(i for i, c in enumerate(calls) if c == (666, 2, 2))
+    assert all(c[0] == 666 for c in calls[: term_666 + 1]), "666 ends before 777 starts"
+    assert calls[term_666 + 1 :] == [(777, 2, 1)] * 3 + [(777, 1, 0), (777, 2, 2)]
+
+
+def test_the_apps_terminator_closes_the_resume_window():
+    stack, term = _up()
+    term.send(odtp.VOICE_HEADER, odtp.voice_header(666, TERMINAL_ID, False))
+    term.send(odtp.DMR_AUDIO_FRAME, os.urandom(27))
+    stack.advance(3.5)  # idle end: resumable
+    term.send(odtp.VOICE_TERMINATOR)  # ...but the app says the over is done
+    n = len(stack.net.dmrd)
+    term.send(odtp.DMR_AUDIO_FRAME, os.urandom(27))
+    stack.advance(0.5)
+    assert len(stack.net.dmrd) == n
+
+
+def test_no_resume_after_the_apps_terminator_or_too_late():
+    stack, term = _up()
+    term.send(odtp.VOICE_HEADER, odtp.voice_header(666, TERMINAL_ID, False))
+    term.send(odtp.DMR_AUDIO_FRAME, os.urandom(27))
+    term.send(odtp.VOICE_TERMINATOR)
+    n = len(stack.net.dmrd)
+    term.send(odtp.DMR_AUDIO_FRAME, os.urandom(27))
+    assert len(stack.net.dmrd) == n, "a stray frame after the terminator opens nothing"
+
+    term.send(odtp.VOICE_HEADER, odtp.voice_header(666, TERMINAL_ID, False))
+    term.send(odtp.DMR_AUDIO_FRAME, os.urandom(27))
+    stack.advance(3.5 + 5.5)  # idle end, then longer than the resume window
+    n = len(stack.net.dmrd)
+    term.send(odtp.DMR_AUDIO_FRAME, os.urandom(27))
+    assert len(stack.net.dmrd) == n
 
 
 def test_busy_notice_drops_the_rest_of_the_call():

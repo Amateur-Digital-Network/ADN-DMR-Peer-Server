@@ -29,8 +29,9 @@ from __future__ import annotations
 import logging
 import os
 from collections import deque
+from collections.abc import Callable
 from enum import Enum
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, NamedTuple
 
 from bitarray import bitarray
 
@@ -51,12 +52,20 @@ from .messages import Messages
 
 if TYPE_CHECKING:
     from .gateway import OdtpGateway
-    from .ports import MasterLink
+    from .ports import Clock, MasterLink
 
 logger = logging.getLogger(__name__)
 
 RPTO_BATCH_S = 0.1  # every RPTO makes the MASTER recompute the peer's statics: batch a scan burst
-UPLINK_IDLE_S = 1.0  # a call ends this long after its last frame when no terminator comes
+# A call from the terminal ends this long after its last frame when no terminator comes. Phones on
+# mobile data stall for 1-2 s and then deliver the backlog in a burst: a shorter wait cut the call
+# there and the rest of the over was lost while the user was still talking.
+UPLINK_IDLE_S = 3.0
+UPLINK_RESUME_S = 5.0  # audio this soon after such an idle end reopens the call to the same target
+# A resumed call is a new stream whose backlog arrives at once: its frames go no closer than this
+# (~22 frames/s), under the MASTER's PacketControl limit of 25/s averaged since the stream started.
+# Inside one stream a backlog cannot beat the rate the app produced it at, so it goes straight through.
+UPLINK_SPACING_S = 0.045
 DOWNLINK_IDLE_S = 1.0
 FRAME_SPACING_S = 0.06
 _EPSILON_S = 0.001
@@ -75,11 +84,54 @@ def _field(text: str, size: int) -> bytes:
     return text.encode("ascii", "replace").ljust(size)[:size]
 
 
+class _Resume(NamedTuple):
+    """A call ended by idle: audio this soon after carries on to the same target."""
+
+    dst: int
+    private: bool
+    ended: float
+
+
+class _Pacer:
+    """DMRD packets to the MASTER, always in order. Paced packets go no closer than UPLINK_SPACING_S;
+    the rest go straight through unless something is still waiting ahead of them."""
+
+    def __init__(self, clock: Clock, send: Callable[[bytes], None]) -> None:
+        self._clock, self._send = clock, send
+        self._queue: deque[tuple[bytes, bool]] = deque()
+        self._next_at = 0.0
+        self._scheduled = False
+
+    def push(self, packet: bytes, paced: bool = False) -> None:
+        self._queue.append((packet, paced))
+        if not self._scheduled:
+            self._pump()
+
+    def drain(self) -> None:
+        """Send everything now, in order."""
+        while self._queue:
+            self._send(self._queue.popleft()[0])
+
+    def _pump(self) -> None:
+        self._scheduled = False
+        while self._queue:
+            packet, paced = self._queue[0]
+            if paced:
+                now = self._clock.now()
+                if self._next_at - now > _EPSILON_S:
+                    self._scheduled = True
+                    self._clock.call_later(self._next_at - now, self._pump)
+                    return
+                self._next_at = now + UPLINK_SPACING_S
+            self._queue.popleft()
+            self._send(packet)
+
+
 class _Uplink:
     """One call from the terminal as a DMRD stream; terminal embedded data rides every other superframe."""
 
-    def __init__(self, src: int, dst: int, peer: bytes, private: bool, now: float) -> None:
-        self.dst, self.private, self.last, self.frames = dst, private, now, 0
+    def __init__(self, src: int, dst: int, peer: bytes, private: bool, now: float, paced: bool = False) -> None:
+        self.dst, self.private, self.last, self.frames, self.paced = dst, private, now, 0, paced
         self.stream = DmrdStream(src.to_bytes(3, "big"), dst.to_bytes(3, "big"), peer, 1, os.urandom(4), private=private)
         self._extra: deque[bytes] = deque(maxlen=8)
         self._superframe = self.stream.embedding
@@ -131,6 +183,8 @@ class TerminalSession:
         self._down_acc: dict = {}
         self._down_lcs: set[bytes] = set()
         self._busy_stream: bytes | None = None
+        self._resume: _Resume | None = None
+        self._pacer = _Pacer(gw.clock, self._to_master)
 
     def __str__(self) -> str:
         who = f"{self.login_peer_id}/{self.dmr_id or '?'}" if self.login_peer_id else str(self.dmr_id or "?")
@@ -188,10 +242,14 @@ class TerminalSession:
         elif msg_type == odtp.VOICE_HEADER:
             self._uplink_header(payload)
         elif msg_type == odtp.DMR_AUDIO_FRAME:
-            if self.uplink is not None and len(payload) >= odtp.AUDIO_PAYLOAD:
-                self._to_master(self.uplink.voice(payload, self.gw.clock.now()))
+            if len(payload) < odtp.AUDIO_PAYLOAD:
+                return
+            if self.uplink is None and not self._resume_uplink():
+                return
+            self._pacer.push(self.uplink.voice(payload, self.gw.clock.now()), self.uplink.paced)
         elif msg_type == odtp.VOICE_TERMINATOR:
             self._uplink_end("terminator")
+            self._resume = None
         elif msg_type == odtp.DMR_EMBEDDED_DATA:
             if self.uplink is not None:
                 self.uplink.embed(payload)
@@ -297,11 +355,26 @@ class TerminalSession:
         self._uplink_end("new call")
         # The source is always the session's DMR ID, never the header's: the 7-digit login or
         # login // 100. A terminal cannot talk as somebody else.
-        self.uplink = uplink = _Uplink(self.dmr_id, dst, self.peer_id, private, self.gw.clock.now())
-        for _ in range(3):
-            self._to_master(uplink.stream.header())
-        self.gw.clock.call_later(UPLINK_IDLE_S, self._watch_uplink, uplink)
+        self._open_uplink(dst, private)
         logger.info("(ODTP) %s TX %s %s", self, "private" if private else "TG", dst)
+
+    def _open_uplink(self, dst: int, private: bool, paced: bool = False) -> None:
+        self.uplink = uplink = _Uplink(self.dmr_id, dst, self.peer_id, private, self.gw.clock.now(), paced)
+        for _ in range(3):
+            self._pacer.push(uplink.stream.header(), paced)
+        self.gw.clock.call_later(UPLINK_IDLE_S, self._watch_uplink, uplink)
+
+    def _resume_uplink(self) -> bool:
+        """Audio after a call was ended by idle: the app was still talking, so carry on to the same target."""
+        if self._resume is None:
+            return False
+        resume, self._resume = self._resume, None
+        if self.gw.clock.now() - resume.ended > UPLINK_RESUME_S:
+            return False
+        self._open_uplink(resume.dst, resume.private, paced=True)
+        kind = "private" if resume.private else "TG"
+        logger.info("(ODTP) %s TX %s %s resumed (audio after an idle end)", self, kind, resume.dst)
+        return True
 
     def _watch_uplink(self, uplink: _Uplink) -> None:
         if self.uplink is not uplink:
@@ -311,12 +384,13 @@ class TerminalSession:
             self.gw.clock.call_later(left, self._watch_uplink, uplink)
         else:
             self._uplink_end("no terminator from the app")
+            self._resume = _Resume(uplink.dst, uplink.private, self.gw.clock.now())
 
     def _uplink_end(self, reason: str) -> None:
-        if self.uplink is not None:
-            self._to_master(self.uplink.stream.terminator())
-            logger.info("(ODTP) %s TX end (%d frames, %s)", self, self.uplink.frames, reason)
-        self.uplink = None
+        uplink, self.uplink = self.uplink, None
+        if uplink is not None:
+            self._pacer.push(uplink.stream.terminator(), uplink.paced)
+            logger.info("(ODTP) %s TX end (%d frames, %s)", self, uplink.frames, reason)
 
     # ── from the MASTER ──
 
@@ -430,6 +504,7 @@ class TerminalSession:
 
     def close(self, notify: bool) -> None:
         self._uplink_end("session closed")
+        self._pacer.drain()  # before the link goes: a queued terminator frees the TG on the MASTER now
         if notify and self.state is SessionState.UP:
             self.send(odtp.CLOSE)
         if self.peer_login is not None:
