@@ -107,6 +107,11 @@ class _Pacer:
         if not self._scheduled:
             self._pump()
 
+    @property
+    def busy(self) -> bool:
+        """Something is still waiting: a packet pushed now would go out only when that has."""
+        return bool(self._queue)
+
     def drain(self) -> None:
         """The session is closing: send the pending headers and terminators now, in order, and drop the voice.
 
@@ -364,6 +369,9 @@ class TerminalSession:
         logger.info("(ODTP) %s TX %s %s", self, "private" if private else "TG", dst)
 
     def _open_uplink(self, dst: int, private: bool, paced: bool = False) -> None:
+        # A call opened while a resumed call's backlog still drains queues behind it, then would leave at once
+        # when it reaches the head: a fresh stream over PacketControl's 25/s. Pace it too.
+        paced = paced or self._pacer.busy
         self.uplink = uplink = _Uplink(self.dmr_id, dst, self.peer_id, private, self.gw.clock.now(), paced)
         for _ in range(3):
             self._pacer.push(uplink.stream.header(), paced)
