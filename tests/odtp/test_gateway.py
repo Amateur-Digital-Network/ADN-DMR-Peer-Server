@@ -202,18 +202,39 @@ def test_closing_mid_call_still_sends_the_queued_frames_and_the_terminator():
     assert kinds == [(2, 1)] * 3 + [(1, 0), (0, 1), (2, 2)]
 
 
-def test_closing_a_resumed_call_flushes_its_backlog_before_the_link_goes():
+def test_closing_during_a_resumed_backlog_drops_the_voice_and_still_ends_the_call():
+    """Sending the paced backlog at once on close would be a fresh stream over 25/s: PacketControl drops it."""
+    stack, term = _up()
+    term.send(odtp.VOICE_HEADER, odtp.voice_header(666, TERMINAL_ID, False))
+    term.send(odtp.DMR_AUDIO_FRAME, os.urandom(27))
+    stack.advance(3.5)
+    sent = _timed(stack)
+    for _ in range(44):
+        term.send(odtp.DMR_AUDIO_FRAME, os.urandom(27))
+    stack.advance(0.2)
+    before = len(sent)
+    stack.gw.drop(_session(stack), "keep-alive timeout")
+    stack.advance(1.0)
+    kinds = [(h.frame_type, h.dtype_vseq) for h in map(parse_dmrd_header, sent)]
+    assert kinds[:3] == [(2, 1)] * 3 and kinds[-1] == (2, 2), "the resumed call still ends"
+    assert len(sent) == before + 1, "only the terminator after the close"
+    assert len({parse_dmrd_header(f).stream_id for f in sent}) == 1
+    start = sent.times[0]
+    for n, t in enumerate(sent.times[1:], 2):
+        assert n <= 18 or n / (t - start) <= 25
+
+
+def test_closing_before_a_resumed_calls_headers_went_out_still_sends_them_and_the_terminator():
     stack, term = _up()
     term.send(odtp.VOICE_HEADER, odtp.voice_header(666, TERMINAL_ID, False))
     term.send(odtp.DMR_AUDIO_FRAME, os.urandom(27))
     stack.advance(3.5)
     n = len(stack.net.dmrd)
-    for _ in range(10):
+    for _ in range(5):
         term.send(odtp.DMR_AUDIO_FRAME, os.urandom(27))
-    stack.gw.drop(_session(stack), "keep-alive timeout")
-    stack.advance(1.0)
+    term.send(odtp.CLOSE)  # same instant: only the first header has gone
     kinds = [(h.frame_type, h.dtype_vseq) for h in map(parse_dmrd_header, stack.net.dmrd[n:])]
-    assert len(kinds) == 3 + 10 + 1 and kinds[:3] == [(2, 1)] * 3 and kinds[-1] == (2, 2)
+    assert kinds == [(2, 1)] * 3 + [(2, 2)]
 
 
 def test_a_new_call_never_overtakes_the_previous_ones_terminator():

@@ -98,24 +98,29 @@ class _Pacer:
 
     def __init__(self, clock: Clock, send: Callable[[bytes], None]) -> None:
         self._clock, self._send = clock, send
-        self._queue: deque[tuple[bytes, bool]] = deque()
+        self._queue: deque[tuple[bytes, bool, bool]] = deque()  # (packet, paced, voice)
         self._next_at = 0.0
         self._scheduled = False
 
-    def push(self, packet: bytes, paced: bool = False) -> None:
-        self._queue.append((packet, paced))
+    def push(self, packet: bytes, paced: bool = False, voice: bool = False) -> None:
+        self._queue.append((packet, paced, voice))
         if not self._scheduled:
             self._pump()
 
     def drain(self) -> None:
-        """Send everything now, in order."""
+        """The session is closing: send the pending headers and terminators now, in order, and drop the voice.
+
+        A resumed call's backlog sent at once is a fresh stream far over 25 frames/s: PacketControl would drop
+        it, terminator included, and hold the TG until its stream timeout. Nobody is listening to it anyway."""
         while self._queue:
-            self._send(self._queue.popleft()[0])
+            packet, _paced, voice = self._queue.popleft()
+            if not voice:
+                self._send(packet)
 
     def _pump(self) -> None:
         self._scheduled = False
         while self._queue:
-            packet, paced = self._queue[0]
+            packet, paced, _voice = self._queue[0]
             if paced:
                 now = self._clock.now()
                 if self._next_at - now > _EPSILON_S:
@@ -246,7 +251,7 @@ class TerminalSession:
                 return
             if self.uplink is None and not self._resume_uplink():
                 return
-            self._pacer.push(self.uplink.voice(payload, self.gw.clock.now()), self.uplink.paced)
+            self._pacer.push(self.uplink.voice(payload, self.gw.clock.now()), self.uplink.paced, voice=True)
         elif msg_type == odtp.VOICE_TERMINATOR:
             self._uplink_end("terminator")
             self._resume = None
