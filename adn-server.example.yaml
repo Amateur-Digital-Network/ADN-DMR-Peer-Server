@@ -73,7 +73,7 @@ ALIASES:
   PEER_URL: https://servers.adn.systems/peer_ids.json
   SUBSCRIBER_URL: https://servers.adn.systems/subscriber_ids.json
   TGID_URL: https://servers.adn.systems/talkgroup_ids.json
-  LOCAL_SUBSCRIBER_FILE: local_subcriber_ids.json
+  LOCAL_SUBSCRIBER_FILE: local_subscriber_ids.json
   STALE_DAYS: 1
   # How often (seconds) the server checks whether alias files need (re)downloading.
   # Independent of STALE_DAYS: a file already fresh is skipped (no network call), but a
