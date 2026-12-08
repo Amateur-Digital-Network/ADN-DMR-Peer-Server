@@ -990,6 +990,28 @@ def obp_status_plugin_voice(
     return isinstance(ent, dict) and bool(ent.get("_plugin_voice"))
 
 
+def _slot_tg_held_by_other(
+    slot_st: dict[str, Any], tgid: int, stream_id: bytes, rf_src: bytes, pkt_time: float,
+) -> bool:
+    """True when a live RX or TX leg of this slot carries TG *tgid* for another stream and source.
+
+    Each leg is read on its own: a slot that only transmits our stream still holds the RX
+    fields of an older stream that ended without a terminator, and those must not make the
+    TG look busy to the stream they are now carrying.
+    """
+    for leg in ("RX", "TX"):
+        if not _slot_leg_active(slot_st, leg, pkt_time):
+            continue
+        if int_id(slot_st.get(f"{leg}_TGID") or b"\x00\x00\x00") != tgid:
+            continue
+        if stream_id and slot_st.get(f"{leg}_STREAM_ID") == stream_id:
+            continue
+        if _same_rf_source(rf_src, slot_st.get(f"{leg}_RFS") or b"\x00\x00\x00"):
+            continue
+        return True
+    return False
+
+
 def tg_has_active_conversation(
     protocols: dict[str, Any],
     systems_cfg: dict[str, Any],
@@ -1019,18 +1041,8 @@ def tg_has_active_conversation(
                 slot_st = status.get(slot_key)
                 if not isinstance(slot_st, dict):
                     continue
-                if not slot_has_active_voice(slot_st, pkt_time):
-                    continue
-                active_tg = _hbp_slot_active_tgid(slot_st, pkt_time)
-                if active_tg is None or int_id(active_tg) != tgid:
-                    continue
-                leg_stream = slot_st.get("RX_STREAM_ID") or slot_st.get("TX_STREAM_ID")
-                leg_rfs = slot_st.get("RX_RFS") or slot_st.get("TX_RFS") or b"\x00\x00\x00"
-                if stream_id and leg_stream == stream_id:
-                    continue
-                if _same_rf_source(rf_src, leg_rfs):
-                    continue
-                return True
+                if _slot_tg_held_by_other(slot_st, tgid, stream_id, rf_src, pkt_time):
+                    return True
         elif mode == "OPENBRIDGE":
             for key, st in status.items():
                 if isinstance(key, int) or not isinstance(st, dict):
@@ -1071,16 +1083,8 @@ def group_voice_tg_ingress_collision(
                 slot_st = status.get(slot_key)
                 if not isinstance(slot_st, dict):
                     continue
-                active_tg = _hbp_slot_active_tgid(slot_st, pkt_time)
-                if active_tg is None or int_id(active_tg) != tgid:
-                    continue
-                leg_stream = slot_st.get("RX_STREAM_ID") or slot_st.get("TX_STREAM_ID")
-                leg_rfs = slot_st.get("RX_RFS") or slot_st.get("TX_RFS") or b"\x00\x00\x00"
-                if stream_id and leg_stream == stream_id:
-                    continue
-                if _same_rf_source(rf_src, leg_rfs):
-                    continue
-                return True
+                if _slot_tg_held_by_other(slot_st, tgid, stream_id, rf_src, pkt_time):
+                    return True
         elif mode == "OPENBRIDGE":
             for key, st in status.items():
                 if isinstance(key, int) or not isinstance(st, dict):
