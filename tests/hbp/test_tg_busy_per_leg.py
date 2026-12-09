@@ -18,14 +18,7 @@
 #   Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301  USA
 ###############################################################################
 
-"""A slot that only transmits our stream keeps the RX fields of an older stream.
-
-When that older stream ended without a terminator, its RX_TYPE stays a voice type. The
-busy checks used to read the RX fields first, so the slot that was carrying *our* stream
-out to a bridge target made our own TG look busy: the uplink was suppressed (silent
-activation) or the stream was dropped as "TG busy" whenever it went through the
-new-stream path again.
-"""
+"""A slot that only transmits our stream must not make our TG busy through stale RX fields."""
 
 from __future__ import annotations
 
@@ -33,7 +26,6 @@ from tests.harness.assertions import assert_inject_ok
 from tests.harness.deterministic import DeterministicScenario, PacketSpec, active_routing_table
 
 from adn_server.application.routing.helpers import (
-    group_voice_tg_ingress_collision,
     tg_has_active_conversation,
 )
 from adn_server.domain import bytes_3, bytes_4
@@ -62,9 +54,10 @@ def _stale_rx_live_tx(slot: dict, t0: float, tx_stream: int, tx_src: int) -> Non
     )
 
 
-def _checks(scenario: DeterministicScenario, t0: float) -> tuple[bool, bool]:
-    args = (scenario.protocols, scenario.config["SYSTEMS"], bytes_3(91), bytes_4(OURS), bytes_3(OUR_SRC), t0 + 0.1)
-    return group_voice_tg_ingress_collision(*args), tg_has_active_conversation(*args)
+def _busy(scenario: DeterministicScenario, t0: float, rf_src: int = OUR_SRC) -> bool:
+    return tg_has_active_conversation(
+        scenario.protocols, scenario.config["SYSTEMS"], bytes_3(91), bytes_4(OURS), bytes_3(rf_src), t0 + 0.1,
+    )
 
 
 def test_own_tx_leg_with_stale_rx_is_not_busy() -> None:
@@ -73,7 +66,7 @@ def test_own_tx_leg_with_stale_rx_is_not_busy() -> None:
     t0 = scenario.clock.time()
     _stale_rx_live_tx(scenario.protocols["MASTER-B"].STATUS[2], t0, OURS, OUR_SRC)
 
-    assert _checks(scenario, t0) == (False, False)
+    assert not _busy(scenario, t0)
 
 
 def test_other_callers_live_tx_leg_is_still_busy() -> None:
@@ -82,7 +75,18 @@ def test_other_callers_live_tx_leg_is_still_busy() -> None:
     t0 = scenario.clock.time()
     _stale_rx_live_tx(scenario.protocols["MASTER-B"].STATUS[2], t0, 0x60606060, 3333333)
 
-    assert _checks(scenario, t0) == (True, True)
+    assert _busy(scenario, t0)
+
+
+def test_own_stream_with_unknown_source_is_not_busy() -> None:
+    """Our stream with rf_src 0 (or another source) is only recognised by its stream ID."""
+    bridges = active_routing_table(91, (("MASTER-A", 2), ("MASTER-B", 2)))
+    scenario = DeterministicScenario(routing_table=bridges)
+    t0 = scenario.clock.time()
+    _stale_rx_live_tx(scenario.protocols["MASTER-B"].STATUS[2], t0, OURS, OUR_SRC)
+
+    assert not _busy(scenario, t0, rf_src=0)
+    assert not _busy(scenario, t0, rf_src=4444444)
 
 
 def test_own_stream_re_entering_is_forwarded_not_suppressed() -> None:

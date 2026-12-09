@@ -50,7 +50,6 @@ from hashlib import blake2b
 from ...domain import bytes_4, int_id
 from ...domain.dmr.const import LC_OPT
 from .helpers import (
-    group_voice_tg_ingress_collision,
     hbp_ingress_downlink_session_blocks_tx,
     hbp_ingress_new_stream_collision,
     master_per_peer_slot_contention,
@@ -221,36 +220,22 @@ class HbpForwardMixin:
                     system_name, int_id(stream_id), int_id(rf_src), int_id(peer_id), int_id(dst_id), slot,
                 )
                 return False
-            if group_voice_tg_ingress_collision(
+            if tg_has_active_conversation(
                 protocols, systems_cfg, dst_id, stream_id, rf_src, pkt_time,
             ):
-                # TX onto a TG with an active (in-progress) QSO is not rejected.
-                # The TG is activated dynamically, the user's uplink audio is suppressed
-                # (not forwarded to the network), and the downlink of the active QSO is
-                # delivered to the user. Only a TG that is merely in GROUP_HANGTIME
-                # (no live stream) is rejected as busy (legacy parity).
-                if tg_has_active_conversation(
-                    protocols, systems_cfg, dst_id, stream_id, rf_src, pkt_time,
-                ):
-                    self._log_ingress_info_once(
-                        self._silent_activation_log_key(system_name, peer_id, dst_id),
-                        "(%s) TG %s has active QSO — activating dynamic TG silently for peer %s (uplink suppressed)",
-                        system_name, int_id(dst_id), int_id(peer_id),
-                    )
-                    _slot_st["_suppress_uplink"] = True
-                    _slot_st["_silent_activation_tg"] = int_id(dst_id)
-                    # Bind stream early so voice frames do not re-enter the new-stream
-                    # path and spam silent-activation logs (udp_hbp parity).
-                    _slot_st["RX_STREAM_ID"] = stream_id
-                else:
-                    self._log_ingress_warning_once(
-                        self._ingress_drop_key(
-                            "tg_busy", system_name, peer_id, dst_id, stream_id,
-                        ),
-                        "(%s) TG %s busy — dropping stream %s from peer %s",
-                        system_name, int_id(dst_id), int_id(stream_id), int_id(peer_id),
-                    )
-                    return False
+                # TX onto a TG with a live QSO is not rejected: the TG is activated
+                # dynamically, the user's uplink is suppressed and the downlink of the
+                # active QSO is delivered to the user.
+                self._log_ingress_info_once(
+                    self._silent_activation_log_key(system_name, peer_id, dst_id),
+                    "(%s) TG %s has active QSO — activating dynamic TG silently for peer %s (uplink suppressed)",
+                    system_name, int_id(dst_id), int_id(peer_id),
+                )
+                _slot_st["_suppress_uplink"] = True
+                _slot_st["_silent_activation_tg"] = int_id(dst_id)
+                # Bind stream early so voice frames do not re-enter the new-stream
+                # path and spam silent-activation logs (udp_hbp parity).
+                _slot_st["RX_STREAM_ID"] = stream_id
             from .downlink import normalize_ua_voice_slot
 
             peer = peers.get(peer_id) if isinstance(peers, dict) else None
