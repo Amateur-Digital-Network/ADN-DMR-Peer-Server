@@ -28,7 +28,6 @@ new master rows).
 
 from __future__ import annotations
 
-import copy
 from typing import Any
 
 from adn_server.domain.value_objects import bytes_4, int_id
@@ -129,45 +128,6 @@ def ctable_with_virtual_masters(
     return ctable
 
 
-def sparse_expand_buggy(
-    config: dict[str, Any],
-    systems: dict[str, Any],
-    peer_slots: dict[bytes, int] | None,
-) -> dict[str, Any]:
-    """Old broken behaviour: only ``SYSTEM-N`` slots that carry peers."""
-    import copy as _copy
-
-    from adn_server.application.proxy.deployment import is_proxy_inject_only, proxy_target_system
-    from adn_server.application.report.monitor_topology import (
-        _connected_peers,
-        _resolve_slot_map,
-    )
-
-    target = proxy_target_system(config)
-    if not target or not is_proxy_inject_only(config, target):
-        return systems
-    sys_cfg = systems.get(target)
-    if not isinstance(sys_cfg, dict) or sys_cfg.get("MODE") != "MASTER":
-        return systems
-    peers = sys_cfg.get("PEERS", {})
-    max_slots = int(sys_cfg.get("MAX_PEERS", 1))
-    base_port = int(sys_cfg.get("_REPORT_BASE_PORT", 56400))
-    connected = _connected_peers(peers)
-    slot_map = _resolve_slot_map(connected, peer_slots, max_slots=max_slots)
-    out = {name: cfg for name, cfg in systems.items() if name != target}
-    for slot in sorted({s for s in slot_map.values()}):
-        virtual_name = f"{target}-{slot}"
-        virtual = _copy.deepcopy(sys_cfg)
-        virtual["PORT"] = base_port + slot
-        virtual["PEERS"] = {
-            peer_key: peers[peer_key]
-            for peer_key, mapped in slot_map.items()
-            if mapped == slot and peer_key in peers
-        }
-        out[virtual_name] = virtual
-    return out
-
-
 def config_from_systems(systems: dict[str, Any]) -> dict[str, Any]:
     """CONFIG dict shape after monitor ``dashboard_state_to_config`` (masters with live peers)."""
     config: dict[str, Any] = {}
@@ -191,10 +151,6 @@ def config_from_systems(systems: dict[str, Any]) -> dict[str, Any]:
             continue
         config[name] = entry
     return config
-
-
-def deep_copy_ctable(ctable: dict[str, Any]) -> dict[str, Any]:
-    return copy.deepcopy(ctable)
 
 
 def _add_peer(peers: dict[int, dict[str, str]], peer_key: Any) -> None:

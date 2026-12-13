@@ -23,7 +23,6 @@
 from __future__ import annotations
 
 import time
-from typing import Any
 
 from adn_server.application.plugins.application.bus import PluginBus
 
