@@ -5,7 +5,6 @@
 from __future__ import annotations
 
 from adn_server.application.routing.helpers import (
-    group_voice_tg_ingress_collision,
     hbp_ingress_downlink_session_blocks_tx,
     hbp_ingress_new_stream_collision,
     hbp_master_ingress_repeat_allowed,
@@ -161,7 +160,7 @@ def test_group_voice_tg_collision_rejects_second_hbp_stream() -> None:
     master_status[2]["RX_RFS"] = bytes_3(730039264)
     protocols = {"M1": type("P", (), {"STATUS": master_status})()}
     systems = {"M1": {"MODE": "MASTER"}}
-    assert group_voice_tg_ingress_collision(
+    assert tg_has_active_conversation(
         protocols, systems, _TG_A, _STREAM_B, bytes_3(730039265), now + 0.1,
     )
 
@@ -176,7 +175,7 @@ def test_group_voice_tg_collision_rejects_obp_while_hbp_active() -> None:
         "OBP": type("P", (), {"STATUS": obp_status})(),
     }
     systems = {"M1": {"MODE": "MASTER"}, "OBP": {"MODE": "OPENBRIDGE"}}
-    assert group_voice_tg_ingress_collision(
+    assert tg_has_active_conversation(
         protocols, systems, bytes_3(730500), _STREAM_B, bytes_3(730039256), now + 0.1,
     )
 
@@ -195,7 +194,7 @@ def test_group_voice_tg_collision_rejects_fresh_obp_stream() -> None:
     }
     protocols = {"OBP": type("P", (), {"STATUS": obp_status})()}
     systems = {"OBP": {"MODE": "OPENBRIDGE"}}
-    assert group_voice_tg_ingress_collision(
+    assert tg_has_active_conversation(
         protocols, systems, bytes_3(730500), _STREAM_B, bytes_3(730039256), now,
     )
 
@@ -214,7 +213,7 @@ def test_group_voice_tg_collision_ignores_stale_obp_stream() -> None:
     }
     protocols = {"OBP": type("P", (), {"STATUS": obp_status})()}
     systems = {"OBP": {"MODE": "OPENBRIDGE"}}
-    assert not group_voice_tg_ingress_collision(
+    assert not tg_has_active_conversation(
         protocols, systems, bytes_3(730500), _STREAM_B, bytes_3(730039256), now,
     )
 
@@ -228,7 +227,7 @@ def test_group_voice_tg_collision_across_hbp_slots() -> None:
     master_status[1]["RX_RFS"] = bytes_3(730039266)
     protocols = {"M1": type("P", (), {"STATUS": master_status})()}
     systems = {"M1": {"MODE": "MASTER"}}
-    assert group_voice_tg_ingress_collision(
+    assert tg_has_active_conversation(
         protocols, systems, bytes_3(730500), _STREAM_B, bytes_3(730039267), now + 0.1,
     )
 
