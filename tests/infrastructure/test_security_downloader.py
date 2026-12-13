@@ -29,7 +29,7 @@ import pytest
 
 from adn_server import __version__
 from adn_server.infrastructure.security import password_download
-from adn_server.infrastructure.security.password_crypto import decrypt_password
+from adn_server.infrastructure.security.password_crypto import decrypt_passwords
 from adn_server.infrastructure.security.password_download import (
     DefaultSecurityDownloader,
     StubSecurityDownloader,
@@ -45,7 +45,7 @@ def test_password_crypto_roundtrip(tmp_path) -> None:
     key_path.write_bytes(key)
     plaintext = "peer-secret-42"
     encrypted = Fernet(key).encrypt(plaintext.encode("utf-8")).decode("utf-8")
-    assert decrypt_password(encrypted, str(key_path)) == plaintext
+    assert decrypt_passwords({"7300444": encrypted}, str(key_path)) == {"7300444": plaintext}
 
 
 def test_stub_security_downloader_is_noop() -> None:

@@ -24,7 +24,6 @@ from __future__ import annotations
 
 from adn_server.domain.talker_alias import (
     buffer_from_blocks,
-    decode_7bit,
     decode_ta,
     encode_7bit,
     encode_iso8,
@@ -43,12 +42,12 @@ def test_truncate_talker_alias_caps_at_29() -> None:
 
 def test_encode_utf8_roundtrip() -> None:
     text = "CE5RPY Rodrigo"
-    assert decode_7bit(encode_utf8(text)) == text
+    assert decode_ta(encode_utf8(text)) == text
 
 
 def test_encode_7bit_roundtrip() -> None:
     text = "CE5RPY"
-    assert decode_7bit(encode_7bit(text)) == text
+    assert decode_ta(encode_7bit(text)) == text
 
 
 def test_required_ta_block_count_skips_trailing_zeros() -> None:

@@ -26,9 +26,7 @@ from adn_server.application.server_voice import (
     DEFAULT_SERVER_VOICE_ID,
     all_server_voice_ids,
     announcement_item_dmr_id,
-    announcement_item_source_bytes,
     server_voice_dmr_id,
-    server_voice_id,
     server_voice_rf_src_bytes,
 )
 from adn_server.domain import bytes_3, int_id
@@ -36,7 +34,6 @@ from adn_server.domain import bytes_3, int_id
 
 def test_server_voice_defaults_when_voice_section_missing() -> None:
     assert server_voice_dmr_id({}) == DEFAULT_SERVER_VOICE_ID
-    assert server_voice_id({}) == DEFAULT_SERVER_VOICE_ID
     assert int_id(server_voice_rf_src_bytes({})) == DEFAULT_SERVER_VOICE_ID
 
 
@@ -91,7 +88,6 @@ def test_legacy_voice_yaml_without_dmr_id_uses_defaults() -> None:
     assert server_voice_dmr_id(legacy) == DEFAULT_SERVER_VOICE_ID
     assert announcement_item_dmr_id(ann, legacy) == DEFAULT_SERVER_VOICE_ID
     assert announcement_item_dmr_id(tts, legacy) == DEFAULT_SERVER_VOICE_ID
-    assert int_id(announcement_item_source_bytes(ann, legacy)) == DEFAULT_SERVER_VOICE_ID
 
 
 def test_legacy_voice_yaml_missing_voice_section_uses_defaults() -> None:
