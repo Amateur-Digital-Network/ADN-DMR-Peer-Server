@@ -46,7 +46,7 @@ from tests.support.monitor_ctable_sim import (
 from adn_server.application.report.dashboard_state import build_dashboard_state
 from adn_server.application.report.monitor_topology import (
     expand_inject_proxy_systems,
-    remap_inject_proxy_voice_event,
+    remap_inject_proxy_voice_events,
 )
 from adn_server.application.report.payloads import build_topology
 from adn_server.domain.value_objects import bytes_4
@@ -427,9 +427,7 @@ def test_voice_event_remap_updates_monitor_hotspot_timeslot() -> None:
     apply_config_to_ctable(full, ctable)
 
     raw = "GROUP VOICE,START,RX,SYSTEM,3262598598,730039101,730039101,2,730444"
-    remapped = remap_inject_proxy_voice_event(
-        raw, _proxy_config(), runtime, _peer_slots(peer_specs)
-    )
+    remapped = remap_inject_proxy_voice_events(raw, _proxy_config(), runtime, _peer_slots(peer_specs))[0]
     parts = remapped.split(",")
     assert parts[3] == "SYSTEM-4"
     assert 730039101 in ctable["MASTERS"]["SYSTEM-4"]["PEERS"]

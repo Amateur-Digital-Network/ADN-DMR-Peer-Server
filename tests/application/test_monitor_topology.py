@@ -26,8 +26,6 @@ import pytest
 
 from adn_server.application.report.monitor_topology import (
     expand_inject_proxy_systems,
-    remap_inject_proxy_voice_event,
-    remap_inject_proxy_voice_event_for_peer,
     remap_inject_proxy_voice_events,
 )
 from adn_server.application.report.payloads import build_topology
@@ -189,9 +187,7 @@ def test_remap_voice_event_inject_proxy(
     peers = {bytes_4(rid): _peer() for spec in peer_specs for rid in spec}
     peer_slots = {bytes_4(rid): slot_map[rid] for spec in peer_specs for rid in spec}
     config = _proxy_config(peers)
-    remapped = remap_inject_proxy_voice_event(
-        raw, config, config["SYSTEMS"], peer_slots
-    )
+    remapped = remap_inject_proxy_voice_events(raw, config, config["SYSTEMS"], peer_slots)[0]
     if expect.get("unchanged"):
         assert remapped == raw
         return
@@ -300,7 +296,7 @@ def test_obp_bridge_tx_fans_out_only_to_peers_with_matching_static_tg() -> None:
 
 def test_remap_voice_event_passes_through_non_proxy_systems() -> None:
     raw = "GROUP VOICE,START,RX,ECHO,1,9990,730039101,2,9990"
-    assert remap_inject_proxy_voice_event(raw, {}, {}) == raw
+    assert remap_inject_proxy_voice_events(raw, {}, {}) == [raw]
 
 
 def test_private_voice_tx_remaps_to_dest_peer_id_not_tg_subscription() -> None:
@@ -427,19 +423,6 @@ def test_hangtime_blocks_monitor_tx_fanout_to_blocked_peer() -> None:
     )
     tx_systems = {ev.split(",")[3] for ev in tx_events}
     assert tx_systems == {"SYSTEM-8"}
-
-
-def test_remap_voice_event_for_single_peer() -> None:
-    peer = bytes_4(730039101)
-    peers = {peer: _peer(options=b"TS2=7305;")}
-    config = _proxy_config(peers)
-    peer_slots = {peer: 7}
-    raw = "GROUP VOICE,START,TX,SYSTEM,4100887026,73010,7000002,2,7305"
-    mapped = remap_inject_proxy_voice_event_for_peer(
-        raw, config, config["SYSTEMS"], peer, peer_slots,
-    )
-    assert mapped is not None
-    assert mapped.startswith("GROUP VOICE,START,TX,SYSTEM-7,")
 
 
 def test_remap_announcement_tx_fans_out_to_ua_only_peer() -> None:

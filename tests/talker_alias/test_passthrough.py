@@ -34,7 +34,7 @@ from adn_server.domain.talker_alias import (
     DMRA_OPCODE,
     blocks_from_buffer,
     buffer_from_blocks,
-    decode_7bit,
+    decode_ta,
     encode_utf8,
 )
 
@@ -70,7 +70,7 @@ def test_passthrough_packets_rebuild_dmra_opcode() -> None:
     assert all(p[:4] == DMRA_OPCODE for p in packets)
     assert all(p[4:7] == rf_src for p in packets)
     rebuilt = {i: packets[i][8:15] for i in range(len(packets))}
-    assert decode_7bit(buffer_from_blocks(rebuilt)) == text
+    assert decode_ta(buffer_from_blocks(rebuilt)) == text
 
 
 def test_packets_for_stream_passthrough_mode() -> None:

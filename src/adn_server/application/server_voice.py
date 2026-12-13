@@ -60,16 +60,6 @@ def server_voice_dmr_id(config: dict[str, Any] | None) -> int:
     return DEFAULT_SERVER_VOICE_ID
 
 
-def server_voice_id(config: dict[str, Any] | None) -> int:
-    """Alias for :func:`server_voice_dmr_id` (global default RF source)."""
-    return server_voice_dmr_id(config)
-
-
-def server_voice_src_id(config: dict[str, Any] | None) -> int:
-    """Deprecated alias for :func:`server_voice_dmr_id`."""
-    return server_voice_dmr_id(config)
-
-
 def announcement_item_dmr_id(
     item: dict[str, Any] | None,
     config: dict[str, Any] | None,
@@ -80,13 +70,6 @@ def announcement_item_dmr_id(
         if parsed is not None:
             return parsed
     return server_voice_dmr_id(config)
-
-
-def announcement_item_source_bytes(
-    item: dict[str, Any] | None,
-    config: dict[str, Any] | None,
-) -> bytes:
-    return bytes_3(announcement_item_dmr_id(item, config))
 
 
 def server_voice_rf_src_bytes(config: dict[str, Any] | None) -> bytes:

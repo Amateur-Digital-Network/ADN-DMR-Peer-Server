@@ -26,11 +26,11 @@ from typing import Any
 
 from twisted.internet.defer import Deferred
 
+from adn_server.application.ports import ProxySelfServiceStore
 from adn_server.application.proxy import ProxyUseCases
 from adn_server.domain import bytes_4
 from adn_server.domain.proxy import ClientEndpoint
 from adn_server.infrastructure.hbp_constants import RPTC, RPTO
-from adn_server.infrastructure.proxy.null_self_service import NullProxySelfServiceStore
 from adn_server.infrastructure.proxy.rpto_queue import InMemoryPendingRptoQueue
 from adn_server.infrastructure.proxy.self_service_bridge import ProxySelfServiceBridge
 from adn_server.infrastructure.proxy.self_service_config import self_service_settings
@@ -53,12 +53,17 @@ class _RecordingSender:
         self.sent.append((data, client))
 
 
-class _FakeStore(NullProxySelfServiceStore):
+class _FakeStore(ProxySelfServiceStore):
     def __init__(self) -> None:
         self.actions: list[tuple[str, bytes]] = []
         self.options_by_peer: dict[bytes, str] = {}
         self.pending_modified: list[tuple[bytes, str]] = []
         self.reconcile_calls: list[list[bytes]] = []
+
+    def test_db(self) -> Any:
+        from twisted.internet.defer import succeed
+
+        return succeed(True)
 
     def ins_conf(
         self,
