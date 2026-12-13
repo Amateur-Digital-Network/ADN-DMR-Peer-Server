@@ -25,7 +25,7 @@ from __future__ import annotations
 from adn_server.application.plugins.application.bus import PluginBus
 from adn_server.application.plugins.application.voice_bridge import VoicePluginBridge
 from adn_server.application.plugins.domain.events import VoiceCallEnd, VoiceCallFrame, VoiceCallStart
-from adn_server.domain import HBPF_DATA_SYNC, HBPF_SLT_VHEAD, HBPF_SLT_VTERM, HBPF_VOICE
+from adn_server.domain import HBPF_DATA_SYNC, HBPF_SLT_VHEAD, HBPF_VOICE
 
 
 def _stream_id(n: int) -> bytes:

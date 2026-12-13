@@ -2,11 +2,10 @@
 #
 # Copyright (C) 2026  Rodrigo Pérez, CE5RPY <ce5rpy@qmd.cl>
 
-"""Reproduce production bug: two concurrent OBP streams on one MASTER TS2 with a
-dual-TG hotspot (SINGLE=0) intermittently drops the active listen stream.
+"""Regression: two concurrent OBP streams on one MASTER TS2 with a dual-TG hotspot
+(SINGLE=0) used to drop the active listen stream intermittently.
 
-Diagnosis-only: no production code changes. Uses DeterministicScenario for OBP
-ingress + real HBPProtocol send_peer downlink gate.
+Uses DeterministicScenario for OBP ingress + real HBPProtocol send_peer downlink gate.
 """
 
 from __future__ import annotations
@@ -285,7 +284,6 @@ def _run_interleaved_qsos(
     hs_addr = ("127.0.0.1", 62031)
     delivered_a: list[bytes] = []
     delivered_b: list[bytes] = []
-    blocked_a_checks: list[dict[str, Any]] = []
 
     def _slot_st() -> dict[str, Any]:
         proto = scenario.protocols["MASTER-A"]
@@ -360,11 +358,7 @@ def _run_interleaved_qsos(
     assert isinstance(rec, RecordingTransport)
     rec.clear()
 
-    hbp = transport
-    hs = bytes_4(_HS_PEER)
-    peer = hbp._peers[hs]
-
-    for label, pkt in packets_plan:
+    for _label, pkt in packets_plan:
         pkt_time = t0 + step * interval_s
         step += 1
         _inject_obp_at(scenario, pkt, pkt_time=pkt_time)
@@ -372,26 +366,6 @@ def _run_interleaved_qsos(
         if cur != prev_tx_stream:
             tx_stamp_changes += 1
             prev_tx_stream = cur
-        bits = pkt[15] | 0x80
-        route_pkt = pkt[:15] + bytes([bits]) + pkt[16:]
-        ctx = hbp._downlink_ctx()
-        if (
-            label == "A"
-            and int_id(pkt[8:11]) == _TG_A
-            and pkt[16:20] == bytes_4(_STREAM_A)
-            and (pkt[15] & 0xF) != HBPF_SLT_VTERM
-        ):
-            blocked = peer_slot_blocks_downlink(ctx, hs, peer, route_pkt, pkt_time=pkt_time)
-            if blocked:
-                blocked_a_checks.append(
-                    {
-                        "pkt_time": pkt_time,
-                        "step": step - 1,
-                        "slot_st": copy.deepcopy(_slot_st()),
-                        "peer_slots": copy.deepcopy(ctx.peer_voice_slots.get(hs, {})),
-                        "reason": diagnose_downlink_block(ctx, hs, peer, route_pkt, pkt_time),
-                    }
-                )
         for sent_pkt, addr in rec.sent:
             if addr == hs_addr:
                 _record_delivery(sent_pkt)
@@ -404,7 +378,6 @@ def _run_interleaved_qsos(
         ),
         "delivered_a": delivered_a,
         "delivered_b": delivered_b,
-        "blocked_a_checks": blocked_a_checks,
         "final_slot_st": copy.deepcopy(_slot_st()),
     }
 
@@ -631,7 +604,7 @@ def test_rx_active_own_peer_foreign_stream_blocks_active_downlink() -> None:
 
 
 def test_concurrent_obp_tx_row_flip_flop(caplog: pytest.LogCaptureFixture) -> None:
-    """BUG: shared STATUS[2] TX_STREAM_ID must change at most twice per stream (VHEAD), not per packet."""
+    """Shared STATUS[2] TX_STREAM_ID must change at most twice per stream (VHEAD), not per packet."""
     caplog.set_level(logging.INFO)
     scenario, _hbp, _transport = _build_stack()
     result = _run_interleaved_qsos(scenario, voice_bursts=6)
@@ -685,35 +658,3 @@ def test_concurrent_obp_stream_b_blocked_on_listen_session() -> None:
         or "peer_hotspot" in reason
         or "peer_slot" in reason
     ), f"stream B blocked but unexpected gate: {reason}"
-
-
-def test_concurrent_obp_diagnose_active_stream_block_branch() -> None:
-    """Identify the exact branch that drops active stream-A packets mid-QSO."""
-    scenario, hbp, transport = _build_stack()
-    send_trace = _wrap_send_peer_trace(hbp)
-    result = _run_interleaved_qsos(scenario, voice_bursts=_VOICE_BURSTS)
-    rejected_a = [
-        r for r in send_trace["rejected"]
-        if r["tgid"] == _TG_A and r["stream"] == bytes_4(_STREAM_A)
-    ]
-    if not rejected_a and not result["blocked_a_checks"]:
-        # After per-leg OBP bridge TX wiring, flat TX_STREAM_ID no longer flip-flops per packet.
-        if result["tx_stamp_changes"] <= 4:
-            pytest.skip("no stream-A rejects; per-leg bridge TX fix removed flat-row flip-flop")
-        assert result["tx_stamp_changes"] > 4, "expected TX row flip-flop in concurrent OBP harness"
-        pytest.skip("no stream-A send_peer rejects — inspect flip-flop collateral (START,TX spam)")
-    reasons: dict[str, int] = {}
-    for row in result["blocked_a_checks"]:
-        reasons[row["reason"]] = reasons.get(row["reason"], 0) + 1
-    for rej in rejected_a:
-        if not rej["opts_ok"]:
-            key = "udp_hbp.py:_peer_should_receive_dmrd OPTIONS/eligibility"
-        elif not rej["gate_ok"]:
-            key = "udp_hbp.py:_peer_would_accept_group_dmrd -> peer_slot_blocks_downlink"
-        else:
-            key = "unknown"
-        reasons[key] = reasons.get(key, 0) + 1
-    top = max(reasons, key=reasons.get)
-    assert "peer_hotspot" in top or "peer_slot" in top or "send_peer" in top or "udp_hbp" in top, (
-        f"unexpected block reasons: {reasons}"
-    )
