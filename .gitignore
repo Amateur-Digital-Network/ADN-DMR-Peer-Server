@@ -48,6 +48,9 @@ plugins/example/**/__pycache__/
 !plugins/voice-announcements/
 !plugins/voice-announcements/**
 plugins/voice-announcements/**/__pycache__/
+!plugins/echo/
+!plugins/echo/**
+plugins/echo/**/__pycache__/
 
 # Runtime TTS on-demand cache (generated at runtime)
 Audio/es_ES/ondemand/

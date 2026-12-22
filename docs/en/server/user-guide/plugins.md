@@ -2,7 +2,7 @@
 
 Drop-in **plugins** extend the peer server without modifying core code. The framework lives in `src/adn_server/application/plugins/`; each plugin is a directory under `plugins/<name>/` loaded at runtime.
 
-The repository ships two plugins: `plugins/voice-announcements/` (scheduled announcements, TTS and voice beacons; **enabled by default**, see [Voice, announcements, and TTS](voice-and-tts.md)) and the reference skeleton `plugins/example/` (disabled by default).
+The repository ships three plugins: `plugins/voice-announcements/` (scheduled announcements, TTS and voice beacons; **enabled by default**, see [Voice, announcements, and TTS](voice-and-tts.md)), `plugins/echo/` (echo on a private call to 9990; **enabled by default**, see [Echo](echo.md#private-echo)) and the reference skeleton `plugins/example/` (disabled by default).
 
 ---
 

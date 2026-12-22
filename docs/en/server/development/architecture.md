@@ -28,7 +28,7 @@ Conceptual comparison with legacy **`BRIDGES`**: [BRIDGES vs Subscriptions](brid
 
 Performance changes in 2.x (indexes, reporting, integrated proxy): [Performance (2.x)](performance.md).
 
-**Drop-in plugins** (voice/unit-data bus, `ServerPlugin` contract): [Plugins user guide](../user-guide/plugins.md). The repository root ships `plugins/voice-announcements/` (enabled by default) and the reference skeleton `plugins/example/`.
+**Drop-in plugins** (voice/unit-data bus, `ServerPlugin` contract): [Plugins user guide](../user-guide/plugins.md). The repository root ships `plugins/voice-announcements/` and `plugins/echo/` (enabled by default) and the reference skeleton `plugins/example/`.
 
 - **`InMemoryAclRouter`** (`AclRouter` port) — ACL range checks only (`acl_check`).
 - **`routing_table_for_report()`** — export shim for monitor/report (legacy BRIDGE_SND shape); not used for runtime forwards.
