@@ -304,7 +304,7 @@ flowchart TD
     PKT[DMRD hacia peer] --> F1{OPTIONS tiene TG<br/>o dinámico activo?}
     F1 -->|No| DROP[No entrega]
     F1 -->|Sí| F2{TG especial 9990-9999?}
-    F2 -->|Sí| PASS1[Punto-a-punto:<br/>sólo RX_PEER (o peer único)]
+    F2 -->|Sí| PASS1[Punto-a-punto:<br/>sólo el peer del llamante (o peer único)]
     F2 -->|No| F3{¿Slot destino<br/>libre?}
     F3 -->|Peer TXing ingress| DROP
     F3 -->|Bridge hold activo<br/>TG distinto| DROP
@@ -335,11 +335,12 @@ contención de slot per-peer y los filtros OPTIONS descritos arriba, pero **no**
 se difunden a todos los peers. En un MASTER inject-only multi-peer se entregan
 **punto-a-punto**:
 
-- El paquete va **sólo** a `RX_PEER` — el peer exacto que originó la llamada
-  en ese slot — cuando `RX_TGID` coincide con el TG especial.
-- Si `RX_TGID` aún no coincide (p. ej. el primer VHEAD de una transmisión a
-  9990 llega antes de que se actualice `RX_TGID`) y sólo hay un peer conectado,
-  se entrega a ese peer único (fallback legado).
+- El paquete va **sólo** al peer que el llamante usó por última vez en ese TG. El
+  MASTER lo recuerda por TG e ID de radio (`EchoOrigins`), porque el `RX_PEER` del
+  slot cambia apenas otro peer transmite, antes o durante la reproducción.
+- Si el ID de origen nunca llamó a ese TG aquí (un servicio que responde con su
+  propio ID), va a `RX_PEER` mientras `RX_TGID` siga siendo el TG especial.
+- En otro caso se entrega sólo si hay un único peer conectado (fallback legado).
 - **No hay matching difuso** del ID DMR de origen: otros hotspots del mismo
   usuario nunca reciben el eco ni la reproducción de servicio.
 

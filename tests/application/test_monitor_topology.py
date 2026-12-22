@@ -490,6 +490,55 @@ def test_echo_tx_uses_rx_peer_when_rf_src_fuzzy_matches_sibling() -> None:
     assert parts[5] == "9990"  # echo id preserved for TX chip display
 
 
+@pytest.mark.parametrize("slot_tg", [9990, 730])
+def test_echo_tx_highlights_the_caller_after_another_peer_keys_the_slot(slot_tg: int) -> None:
+    from adn_server.application.routing.downlink import DownlinkContext
+    from adn_server.application.routing.echo_origins import EchoOrigins
+    from adn_server.domain import bytes_3
+
+    caller, other = bytes_4(714000103), bytes_4(730039210)
+    peers = {caller: _peer(), other: _peer()}
+    config = _proxy_config(peers)
+    origins = EchoOrigins()
+    origins.note(9990, bytes_3(7140023), caller, 0.0)
+    ctx = DownlinkContext(
+        config=config,
+        system_name="SYSTEM",
+        sys_cfg=config["SYSTEMS"]["SYSTEM"],
+        peers=peers,
+        status={2: {"RX_PEER": other, "RX_TGID": bytes_3(slot_tg)}},
+        connected_count=2,
+        echo_origins=origins,
+    )
+    raw = "GROUP VOICE,START,TX,SYSTEM,2693411696,9990,7140023,2,9990"
+    events = remap_inject_proxy_voice_events(
+        raw, config, config["SYSTEMS"], {caller: 1, other: 5}, downlink_ctx=ctx,
+    )
+    assert [ev.split(",")[3] for ev in events] == ["SYSTEM-1"]
+
+
+def test_echo_tx_ignores_the_slot_owner_when_it_is_on_another_tg() -> None:
+    from adn_server.application.routing.downlink import DownlinkContext
+    from adn_server.domain import bytes_3
+
+    other = bytes_4(730039210)
+    peers = {other: _peer(), bytes_4(714000103): _peer()}
+    config = _proxy_config(peers)
+    ctx = DownlinkContext(
+        config=config,
+        system_name="SYSTEM",
+        sys_cfg=config["SYSTEMS"]["SYSTEM"],
+        peers=peers,
+        status={2: {"RX_PEER": other, "RX_TGID": bytes_3(730)}},
+        connected_count=2,
+    )
+    raw = "GROUP VOICE,START,TX,SYSTEM,2693411696,9990,7140023,2,9990"
+    events = remap_inject_proxy_voice_events(
+        raw, config, config["SYSTEMS"], {other: 5}, downlink_ctx=ctx,
+    )
+    assert "SYSTEM-5" not in [ev.split(",")[3] for ev in events]
+
+
 def test_echo_tx_falls_back_without_downlink_ctx() -> None:
     """Without STATUS (no downlink_ctx), echo TX cannot resolve when rf_src
     does not fuzzy-match any connected peer — event passes through unchanged."""

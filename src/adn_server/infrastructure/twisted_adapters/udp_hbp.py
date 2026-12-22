@@ -50,6 +50,7 @@ from ...application.routing.downlink import (
     remap_dmrd_for_peer,
     track_peer_group_dmrd,
 )
+from ...application.routing.echo_origins import EchoOrigins
 from ...application.routing.helpers import (
     UNIT_DATA_DTYPES,
     clear_peer_rx_status_slots,
@@ -306,6 +307,7 @@ class HBPProtocol(DatagramProtocol):
             self._peer_voice_slots: dict[bytes, dict[int, dict[str, Any]]] = {}
             self._peer_voice_hangtime: dict[bytes, dict[int, tuple[int, float]]] = {}
             self._downlink_drop_logged: dict[tuple[bytes, str], float] = {}
+            self._echo_origins = EchoOrigins()
             self._config_push_delayed = None
             self._config_push_throttle = ConfigPushThrottle()
             self._refresh_connected_peer_count()
@@ -394,6 +396,7 @@ class HBPProtocol(DatagramProtocol):
             peer_voice_slots=self._peer_voice_slots,
             peer_voice_hangtime=self._peer_voice_hangtime,
             subscription_store=store,
+            echo_origins=self._echo_origins,
         )
 
     def downlink_context_for_monitor(self) -> DownlinkContext:
@@ -806,10 +809,14 @@ class HBPProtocol(DatagramProtocol):
                 return bytes_4(int_id(peer_id)) == bytes_4(int_id(rx_peer))
             return self._cached_connected_peer_count() == 1
         # Parrot / echo (9990–9999): point-to-point echo — deliver ONLY to the exact peer
-        # that originated the call (RX_PEER), never to other hotspots of the same user.
+        # that originated the call, never to other hotspots of the same user.
         # Legacy parity: each MASTER had a single peer, so echo naturally returned only
         # to the caller. Multi-peer inject-only proxy must enforce the same explicitly.
         if is_special_tg(str(tgid)):
+            origin = self._echo_origins.peer_for(tgid, packet[5:8])
+            if origin is not None:
+                return peer_id == origin
+            # A service answering with an ID of its own: only the slot tells who called.
             slot_st = self.STATUS.get(slot, {})
             if int_id(slot_st.get("RX_TGID", b"\x00\x00\x00")) == tgid:
                 rx_peer = slot_st.get("RX_PEER", b"")
@@ -1718,6 +1725,8 @@ class HBPProtocol(DatagramProtocol):
                             self.STATUS[_slot]["RX_TGID"] = _dst_id
                             self.STATUS[_slot]["RX_TIME"] = pkt_time
                             if _call_type in ("group", "vcsbk"):
+                                if is_special_tg(str(_int_dst_id)):
+                                    self._echo_origins.note(_int_dst_id, _rf_src, _peer_id, pkt_time)
                                 track_rx_stream(
                                     self.STATUS[_slot], _stream_id, _peer_id, _rf_src, _dst_id, pkt_time,
                                     ended=_frame_type == HBPF_DATA_SYNC and _dtype_vseq == HBPF_SLT_VTERM,
