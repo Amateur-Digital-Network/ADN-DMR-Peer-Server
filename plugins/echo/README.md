@@ -9,7 +9,13 @@ Echo on a **private call to 9990**: speak, release the PTT, and after `delay_s` 
 
 ## Configuration
 
-`config.yaml` (re-read on `systemctl reload adn-server`):
+The plugin is not loaded until it has a `config.yaml`. Copy the template; git ignores the copy, so updates never touch your values:
+
+```bash
+cp plugins/echo/config.example.yaml plugins/echo/config.yaml
+systemctl reload adn-server
+```
+
 
 | Key | Default | Role |
 |-----|---------|------|

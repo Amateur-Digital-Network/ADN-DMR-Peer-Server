@@ -39,12 +39,19 @@ El servidor principal expone un master **ECHO** en **TG 9990** para el bridge de
 
 ## Eco privado
 
-La **llamada privada al 9990** la atiende el propio servidor, con el plugin `plugins/echo/` (activado por defecto). No usa el master **ECHO** ni el servicio `adn-echo`, y no cambia nada del eco de grupo.
+La **llamada privada al 9990** la atiende el propio servidor, con el plugin `plugins/echo/`. Para activarlo:
+
+```bash
+cp plugins/echo/config.example.yaml plugins/echo/config.yaml
+systemctl reload adn-server
+```
+
+No usa el master **ECHO** ni el servicio `adn-echo`, y no cambia nada del eco de grupo.
 
 - El hotspot oye su propia transmisión 2 s después de soltar el PTT, como llamada privada desde el 9990. Nadie más la oye.
 - Lo puede usar cualquier cantidad de hotspots a la vez; el eco de grupo reproduce una llamada por slot.
 - Volver a transmitir cancela la reproducción. Hasta que termina, no entra otro tráfico a ese slot.
-- `max_record_s` (60) y `delay_s` (2) están en `plugins/echo/config.yaml`; `enabled: false` lo desactiva.
+- `max_record_s` (60) y `delay_s` (2) están en `plugins/echo/config.yaml`, que git ignora; `enabled: false` lo desactiva.
 
 La radio debe aceptar llamadas privadas desde el 9990 para abrir audio.
 
