@@ -23,7 +23,10 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from enum import Enum
 from typing import Any
+
+from .protocol import ServiceCall
 
 
 @dataclass(frozen=True)
@@ -130,3 +133,30 @@ class UnitDataEnd:
     context: CallLegContext
     duration_s: float
     packet_count: int = 0
+
+
+class ServiceCallEndReason(Enum):
+    RELEASED = "released"  # the caller let go of the PTT: the plugin may reply
+    LOST = "lost"  # the caller's signal stopped without a terminator: the plugin may reply
+    CANCELLED = "cancelled"  # the call is over; can also follow one of the above
+
+
+@dataclass(frozen=True)
+class ServiceCallStart:
+    """A private voice call to an ID in the plugin's ``private_ids``; only that plugin gets it."""
+
+    call: ServiceCall
+
+
+@dataclass(frozen=True)
+class ServiceCallFrame:
+    call: ServiceCall
+    dmrpkt: bytes
+    frame_type: int
+    dtype_vseq: int
+
+
+@dataclass(frozen=True)
+class ServiceCallEnd:
+    call: ServiceCall
+    reason: ServiceCallEndReason

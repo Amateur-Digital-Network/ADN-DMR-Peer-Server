@@ -325,6 +325,7 @@ flowchart TD
 | **GROUP_HANGTIME** | If the last TG on that slot was different and is within hangtime → block. |
 | **Incompatible SINGLE lock** | SINGLE=1 with a lock on another TG → block, unless it is the lock TG or the peer activated it. |
 | **Stale session** | If the per-peer session has had no frames for `_STALE_PEER_SESSION_TIMEOUT`, it is purged and the slot frees. |
+| **Private call to a plugin** | While a [plugin answers a private call](../user-guide/plugins.md#answering-private-calls) from the hotspot, nothing else is sent to that slot (both slots if simplex). |
 
 ### Special TGs (9990–9999): point-to-point delivery
 
