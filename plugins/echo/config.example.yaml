@@ -1,3 +1,6 @@
+# Template: copy it to config.yaml (ignored by git, so an update never touches it).
+# Without config.yaml the plugin is not loaded.
+#
 # Echo on a private call to 9990: the hotspot hears its own over played back.
 # Any number of hotspots can use it at once. The group echo on TG 9990 is the
 # separate adn-echo service and does not depend on this plugin.
