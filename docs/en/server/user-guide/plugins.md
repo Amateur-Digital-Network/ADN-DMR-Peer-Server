@@ -29,7 +29,7 @@ systemctl reload adn-server    # SIGHUP — rescans plugins/
 
 ## Server configuration (`PLUGINS`)
 
-Optional block in **`adn-server.yaml`** (not in `adn-server.example.yaml`):
+Optional block in **`adn-server.yaml`** (commented out in `adn-server.example.yaml`):
 
 ```yaml
 PLUGINS:
@@ -45,7 +45,7 @@ PLUGINS:
 | `directory` | Absolute path or relative to project root |
 | `master_kill` | Emergency disable — no plugins loaded, so scheduled announcements and TTS stop too |
 | `overrides` | Per-plugin config patches without editing `plugins/<name>/config.yaml` |
-| `send` | Per-plugin permission to send unit data and group voice — see [Sending](#sending-unit-data-and-group-voice-opt-in) |
+| `send` | Per-plugin permission to send unit data and group voice — see [Sending](#sending-unit-data-and-group-voice-opt-in) — and to [answer private calls](#answering-private-calls) |
 
 On **SIGHUP**, the `PLUGINS` block is re-read from `adn-server.yaml` (removing it counts as removing everything in it) and `PluginManager.rescan()` loads new plugins, unloads removed ones, and calls `on_reload()` when `config.yaml` changed.
 
@@ -134,9 +134,44 @@ How the server treats them:
 | OpenBridge / `DATA-GATEWAY` | No fan-out: plugin frames stay on this server |
 | Events | Reach plugins with `is_synthetic=True`, so a plugin can ignore its own frames |
 
-Group voice is routed **like a scheduled announcement** (synthetic PTT on the same MASTER): through the TG's bridges, OpenBridge legs included, and to the hotspots of that MASTER. Routed voice may still take the slot's TX leg (each hotspot keeps the stream it hears first); only a radio or another plugin stream on the RX leg makes the next frame fail. A frame routing refuses is still played to the MASTER's hotspots, with one WARNING per stream. The terminator frees the slot. Private voice can't be sent.
+Group voice is routed **like a scheduled announcement** (synthetic PTT on the same MASTER): through the TG's bridges, OpenBridge legs included, and to the hotspots of that MASTER. Routed voice may still take the slot's TX leg (each hotspot keeps the stream it hears first); only a radio or another plugin stream on the RX leg makes the next frame fail. A frame routing refuses is still played to the MASTER's hotspots, with one WARNING per stream. The terminator frees the slot. Private voice can only be sent as the reply to a [private call the plugin answers](#answering-private-calls).
 
 Pacing (about 60 ms per burst) is the plugin's job, e.g. with `call_later`.
+
+---
+
+## Answering private calls
+
+A plugin can own one or more private-call IDs. Private **voice** to them goes only to that plugin: it is neither repeated to other hotspots nor routed. Each call belongs to one hotspot and one slot, so any number of hotspots can call the same ID at once.
+
+```yaml
+PLUGINS:
+  send:
+    my-plugin:
+      private_ids: [5555]   # 1–99999, except 4000 and 9991–9999
+```
+
+- An entry with only `private_ids` is enough; `allowed_src_ids` is not needed. A plugin named `echo` without an entry gets **9990**.
+- If two plugins claim the same ID, the first by name keeps it (WARNING in the log).
+- Unit data (SMS, position) to that ID is handled as before. With no plugin loaded for the ID, so are voice calls.
+- Changes apply on SIGHUP; removing the ID cancels its calls.
+
+The plugin receives three events meant only for it (they need not be listed in `events`), delivered at once instead of on the next tick:
+
+| Event | When |
+|-------|------|
+| `ServiceCallStart` | First frame of the call |
+| `ServiceCallFrame` | One voice burst (`dmrpkt`, `frame_type`, `dtype_vseq`) |
+| `ServiceCallEnd` | `reason` is `RELEASED` (PTT released) or `LOST` (no frames for 1 s): the plugin may reply. `CANCELLED`, also after one of those: the call is over |
+
+`event.call` has `system`, `peer_id`, `slot`, `src_id`, `dst_id` and `stream_id`, plus:
+
+| Method | Role |
+|--------|------|
+| `send(pkt) -> bool` | One DMRD voice frame of the reply: private, from the called ID to the caller, on the call's slot, one stream ID per reply. `False` while the caller is still talking, once the call is over, or if the frame is refused; frames may run at most about half a second ahead of real time |
+| `close()` | End the call without a reply, or cut it short. Sending the terminator ends it too |
+
+Call both on the reactor thread. Until the call ends, nothing else is sent to that slot of the hotspot (both slots if it is simplex), so always finish with a terminator or `close()`; the server frees it 180 s after the caller stops talking. The call is cancelled if the caller transmits voice again, the hotspot disconnects or the plugin loses the ID.
 
 ---
 

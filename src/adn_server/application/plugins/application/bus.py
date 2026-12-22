@@ -47,6 +47,7 @@ class PluginBus:
         self._trip_counts: dict[str, int] = {}
         self._disabled: set[str] = set()
         self._call_later: Callable[..., Any] | None = None
+        self._on_unregister: Callable[[str], None] | None = None
         # Event types some subscriber wants: bridges skip building the rest. A plugin
         # without an ``events`` attribute, or any internal handler, wants everything.
         self._plugin_events: dict[int, frozenset[type] | None] = {}
@@ -57,6 +58,10 @@ class PluginBus:
 
     def set_call_later(self, call_later: Callable[..., Any]) -> None:
         self._call_later = call_later
+
+    def set_on_unregister(self, on_unregister: Callable[[str], None]) -> None:
+        """Called with the plugin's name when it stops receiving events (unload or breaker)."""
+        self._on_unregister = on_unregister
 
     def register_plugin(self, plugin: ServerPlugin) -> None:
         self._disabled.discard(plugin.name)
@@ -72,6 +77,8 @@ class PluginBus:
         self._plugins = [p for p in self._plugins if p is not plugin]
         self._plugin_events.pop(id(plugin), None)
         self._update_interest()
+        if self._on_unregister is not None:
+            self._on_unregister(plugin.name)
 
     def subscribe(self, handler: Callable[[object], None]) -> None:
         self._handlers.append(handler)
@@ -107,11 +114,27 @@ class PluginBus:
             events = self._plugin_events.get(id(plugin))
             if events is not None and event_type not in events:
                 continue
-            try:
-                plugin.on_event(event)
-            except Exception:
-                logger.exception("(PLUGIN-BUS) plugin %s failed", plugin.name)
-                self._trip(plugin)
+            self._call_plugin(plugin, event)
+
+    def plugin_names(self) -> list[str]:
+        """Plugins receiving events: loaded and not disabled by the breaker."""
+        return [plugin.name for plugin in self._plugins]
+
+    def deliver(self, plugin_name: str, event: object) -> bool:
+        """Give ``event`` to one plugin only, now; False when it is not loaded or fails."""
+        for plugin in self._plugins:
+            if plugin.name == plugin_name:
+                return self._call_plugin(plugin, event)
+        return False
+
+    def _call_plugin(self, plugin: ServerPlugin, event: object) -> bool:
+        try:
+            plugin.on_event(event)
+        except Exception:
+            logger.exception("(PLUGIN-BUS) plugin %s failed", plugin.name)
+            self._trip(plugin)
+            return False
+        return True
 
     def emit_deferred(self, event: object) -> None:
         """Emit on the next reactor tick (after forward), batched: one call_later per tick."""

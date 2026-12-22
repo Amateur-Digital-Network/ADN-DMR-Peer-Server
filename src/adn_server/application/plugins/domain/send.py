@@ -22,12 +22,16 @@
 
 from __future__ import annotations
 
+import logging
 import math
 from dataclasses import dataclass
 from typing import Any
 
 from ....domain import HBPF_DATA_SYNC, HBPF_SLT_VHEAD, HBPF_SLT_VTERM, HBPF_VOICE, HBPF_VOICE_SYNC
 from ....domain.dmrd import DmrdHeader, parse_dmrd_header  # noqa: F401 — re-export
+from ...routing.helpers import is_on_demand_service_dst
+
+logger = logging.getLogger(__name__)
 
 # CSBK, data header, rate 1/2 and rate 3/4 data blocks: ARS, LRRP, SMS and the like.
 PLUGIN_SENDABLE_DTYPES = frozenset({3, 6, 7, 8})
@@ -117,3 +121,38 @@ def send_permission(server_config: dict[str, Any], plugin: str) -> SendPermissio
     if not ids or not math.isfinite(rate) or rate <= 0:
         return None
     return SendPermission(ids, rate, tgs)
+
+
+ECHO_PLUGIN = "echo"
+ECHO_PRIVATE_ID = 9990
+# 6 and 7 digits belong to repeaters and radios.
+MAX_PRIVATE_ID = 99999
+
+
+def _is_claimable_private_id(dst_id: int) -> bool:
+    return 0 < dst_id <= MAX_PRIVATE_ID and dst_id != 4000 and not is_on_demand_service_dst(dst_id)
+
+
+def private_ids(server_config: dict[str, Any], plugin: str) -> frozenset[int]:
+    """Private-call IDs the plugin answers: ``PLUGINS.send.<plugin>.private_ids``.
+
+    IDs that already mean something else are left out with a warning. The official echo
+    plugin without an entry gets 9990.
+    """
+    plugins_cfg = server_config.get("PLUGINS") or {}
+    if plugins_cfg.get("master_kill"):
+        return frozenset()
+    entry = (plugins_cfg.get("send") or {}).get(plugin)
+    if entry is None and plugin == ECHO_PLUGIN:
+        return frozenset({ECHO_PRIVATE_ID})
+    if not isinstance(entry, dict):
+        return frozenset()
+    try:
+        ids = frozenset(int(i) for i in entry.get("private_ids") or ())
+    except (TypeError, ValueError):
+        logger.warning("(PLUGIN) %s: private_ids is not a list of IDs, ignored", plugin)
+        return frozenset()
+    claimable = frozenset(i for i in ids if _is_claimable_private_id(i))
+    if ids != claimable:
+        logger.warning("(PLUGIN) %s: private_ids %s are reserved, ignored", plugin, sorted(ids - claimable))
+    return claimable

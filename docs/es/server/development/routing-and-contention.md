@@ -327,6 +327,7 @@ flowchart TD
 | **GROUP_HANGTIME** | Si el último TG en ese slot fue distinto y está dentro del hangtime → bloquea. |
 | **SINGLE lock incompatible** | SINGLE=1 con lock en otro TG → bloquea salvo que sea el TG del lock o el peer lo activara. |
 | **Sesión stale** | Si la sesión per-peer lleva `_STALE_PEER_SESSION_TIMEOUT` sin frames, se purga y el slot se libera. |
+| **Llamada privada a un plugin** | Mientras un [plugin atiende una llamada privada](../user-guide/plugins.md#atender-llamadas-privadas) del hotspot, no se envía nada más a ese slot (a ambos si es simplex). |
 
 ### TG especiales (9990–9999): entrega punto-a-punto
 

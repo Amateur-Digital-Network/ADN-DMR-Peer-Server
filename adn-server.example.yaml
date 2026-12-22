@@ -122,6 +122,14 @@ SELF_SERVICE:
   PBKDF2_SALT: "ADN"
   PBKDF2_ITERATIONS: 2000
 
+# Plugins (optional). What a plugin may send is granted here; docs: user-guide/plugins.md
+# PLUGINS:
+#   send:
+#     my-plugin:
+#       allowed_src_ids: [900999]   # source IDs for unit data and group voice
+#       group_voice_tgs: [213]      # talkgroups it may speak on
+#       private_ids: [5555]         # private calls it answers (1-99999, not 4000 or 9991-9999)
+
 # SYSTEM is inject-only (no PORT / GENERATOR on proxy target — use MAX_PEERS).
 SYSTEMS:
   SYSTEM:

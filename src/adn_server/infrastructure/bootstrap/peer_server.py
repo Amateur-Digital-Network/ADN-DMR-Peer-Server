@@ -46,6 +46,7 @@ from adn_server.application.plugins.application.data_bridge import DataPluginBri
 from adn_server.application.plugins.application.ingress import PluginIngress
 from adn_server.application.plugins.application.manager import PluginManager
 from adn_server.application.plugins.application.sender import PluginDmrdSender
+from adn_server.application.plugins.application.service_calls import ServiceCalls
 from adn_server.application.plugins.application.voice_bridge import VoicePluginBridge
 from adn_server.application.proxy.deployment import (
     is_obp_proxy_managed,
@@ -465,6 +466,14 @@ def run_peer_server(
             quiet_for_tg=plugin_ingress.tg_quiet_for,
         ),
     )
+    service_calls = ServiceCalls(
+        config,
+        plugin_bus.deliver,
+        lambda system, peer_id, pkt: system in protocols and protocols[system].send_service_frame(peer_id, pkt),
+        reactor.callLater,
+        reporting_use_cases.send_routing_event,
+    )
+    plugin_bus.set_on_unregister(service_calls.release_plugin)
     voice_plugin_bridge = VoicePluginBridge(plugin_bus, config, get_dmra_blocks=get_dmra_blocks)
     data_plugin_bridge = DataPluginBridge(plugin_bus, config)
 
@@ -487,6 +496,7 @@ def run_peer_server(
     )
     plugin_ingress.set_routing(routing_use_cases)
     plugin_manager.discover_and_load(config)
+    service_calls.refresh(plugin_bus.plugin_names())
     reactor.addSystemEventTrigger("before", "shutdown", plugin_manager.shutdown_all)
     routing_use_cases.apply_startup_subscriptions()
     dynamic_tg_uc = DynamicTgUseCases(
@@ -704,6 +714,7 @@ def run_peer_server(
             routing_table_for_report=routing_table_for_report,
             get_subscription_store=lambda: subscription_store,
             dynamic_tg_uc=dynamic_tg_uc,
+            service_calls=service_calls,
         )
 
     def _listen_system(_name: str, bind: BindSpec, protocol: Any) -> Any:
@@ -784,6 +795,7 @@ def run_peer_server(
         voice_plugin_bridge.update_config(config)
         data_plugin_bridge.update_config(config)
         plugin_manager.rescan(config)
+        service_calls.refresh(plugin_bus.plugin_names())
 
     def _do_config_reload() -> None:
         nonlocal report_mqtt, proxy_state, obp_proxy_state
