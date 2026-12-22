@@ -2,7 +2,7 @@
 
 Los **plugins** drop-in amplían el peer server sin modificar el código del núcleo. El framework está en `src/adn_server/application/plugins/`; cada plugin es un directorio bajo `plugins/<name>/` cargado en tiempo de ejecución.
 
-El repositorio incluye dos plugins: `plugins/voice-announcements/` (anuncios programados, TTS y balizas de voz; **activado por defecto**, ver [Voz, anuncios y TTS](voice-and-tts.md)) y el skeleton de referencia `plugins/example/` (deshabilitado por defecto).
+El repositorio incluye tres plugins: `plugins/voice-announcements/` (anuncios programados, TTS y balizas de voz; **activado por defecto**, ver [Voz, anuncios y TTS](voice-and-tts.md)), `plugins/echo/` (eco por llamada privada al 9990; **activado por defecto**, ver [Echo](echo.md#eco-privado)) y el skeleton de referencia `plugins/example/` (deshabilitado por defecto).
 
 ---
 

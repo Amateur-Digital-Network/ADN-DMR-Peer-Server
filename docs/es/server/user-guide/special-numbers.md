@@ -135,5 +135,6 @@ Muchos IDs pequeños (0–5, 9, etc.) y el rango de **servicio 999x** quedan exc
 | **4000** (unitaria) | Desconectar dinámicos; no enrutada como PC; respuesta de estado por voz desde el ID 4000 (`TG4000_VOICE`) |
 | **9991–9999** | Audio informativo / bajo demanda (TG de disparo); reproducción usa `VOICE.DMR_ID` → TG **9** (TS2) |
 | **9** | Carril de servicio/mensajes (audio corto del servidor); reservada para auto-bridges; **TGID** interno en patas TS2 |
-| **9990** | TG de bridge de eco (con sistema ECHO) |
+| **9990** (grupo) | TG de bridge de eco (con sistema ECHO) |
+| **9990** (unitaria) | [Eco privado](echo.md#eco-privado), atendido por el plugin `echo` |
 | **16777215** | All-call (destino por defecto de ident por voz salvo sobrescritura) |

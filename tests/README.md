@@ -92,7 +92,7 @@ Mark new stack tests with `@pytest.mark.integration`.
 | `test_play_file_on_request.py` | 3 | On-demand file playback |
 | `test_prompt_holds_slot.py` | 4 | Server prompts hold TS2 while they play |
 
-Scheduled announcements, TTS and beacons are tested with their plugin: `plugins/voice-announcements/tests/`.
+Scheduled announcements, TTS and beacons are tested with their plugin: `plugins/voice-announcements/tests/`. The private echo too: `plugins/echo/tests/`.
 
 ### talker_alias/
 
