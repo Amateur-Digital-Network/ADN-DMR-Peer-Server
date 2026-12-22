@@ -37,7 +37,7 @@ from adn_server.application.routing.downlink import (
     peer_would_show_group_voice_on_monitor,
 )
 from adn_server.application.routing.helpers import is_special_tg, peer_should_receive_group_voice
-from adn_server.domain.value_objects import bytes_4, int_id
+from adn_server.domain.value_objects import bytes_3, bytes_4, int_id
 
 DEFAULT_REPORT_BASE_PORT = 56400
 
@@ -289,27 +289,39 @@ def _peers_receiving_tgid(
     return out
 
 
+def _echo_origin(ctx: DownlinkContext, parts: list[str], tgid: int, voice_slot: int) -> bytes | None:
+    if ctx.echo_origins is not None:
+        try:
+            origin = ctx.echo_origins.peer_for(tgid, bytes_3(int(parts[6])))
+        except ValueError:
+            origin = None
+        if origin is not None:
+            return origin
+    slot_st = ctx.status.get(voice_slot, {})
+    return slot_st.get("RX_PEER") if int_id(slot_st.get("RX_TGID", b"")) == tgid else None
+
+
 def _echo_tx_target_peer(
     parts: list[str],
     peers: dict[Any, Any],
     *,
-    status: dict[int, dict[str, Any]] | None = None,
+    ctx: DownlinkContext | None = None,
 ) -> bytes | None:
     """Echo/service downlink TX: field 5 may be 9990 or hotspot id; field 8 is 9990–9999.
 
     For special TGs (9990–9999) the audio is point-to-point: the downlink goes only to
-    the peer that originated the call. The runtime ``STATUS[slot]["RX_PEER"]`` holds that
-    exact peer id, so we prefer it. Fuzzy matching on ``rf_src`` (field 6) resolves the
-    wrong hotspot when a user has several radios sharing a DMR-id prefix (e.g.
-    rf_src 7140023 matches peer 714002301 via ``// 100`` instead of the real 714000103).
+    the peer that originated the call, resolved the way ``_peer_should_receive_dmrd`` does:
+    by caller, else ``STATUS[slot]["RX_PEER"]`` while the slot is still on that TG. Fuzzy
+    matching on ``rf_src`` (field 6) resolves the wrong hotspot when a user has several
+    radios sharing a DMR-id prefix (e.g. rf_src 7140023 matches peer 714002301 via
+    ``// 100`` instead of the real 714000103).
     """
     tgid_slot = _voice_event_tgid_slot(parts)
     if tgid_slot is not None:
         tgid, voice_slot = tgid_slot
         if is_special_tg(str(tgid)):
-            if status is not None:
-                slot_st = status.get(voice_slot, {})
-                rx_peer = slot_st.get("RX_PEER", b"")
+            if ctx is not None:
+                rx_peer = _echo_origin(ctx, parts, tgid, voice_slot)
                 if rx_peer and rx_peer != b"\x00\x00\x00\x00":
                     rx_b = bytes_4(int_id(rx_peer))
                     connected = _connected_peer_keys(peers)
@@ -411,7 +423,7 @@ def remap_inject_proxy_voice_events(
             ]
         tgid_slot = _voice_event_tgid_slot(parts)
         echo_peer = _echo_tx_target_peer(
-            parts, peers, status=downlink_ctx.status if downlink_ctx else None
+            parts, peers, ctx=downlink_ctx,
         )
         if echo_peer is not None:
             slot = slot_map.get(echo_peer)

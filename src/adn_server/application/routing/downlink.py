@@ -29,6 +29,7 @@ from typing import Any
 from adn_server.domain import HBPF_DATA_SYNC, HBPF_SLT_VHEAD, HBPF_SLT_VTERM, bytes_3, bytes_4, int_id
 from adn_server.domain.hbp_protocol import STREAM_TO
 
+from .echo_origins import EchoOrigins
 from .helpers import (
     SIMPLEX_VOICE_SLOT,
     _peer_transmit_hangtime_blocks,
@@ -79,6 +80,7 @@ class DownlinkContext:
     peer_voice_slots: dict[bytes, PeerVoiceSlotMap] = field(default_factory=dict)
     peer_voice_hangtime: dict[bytes, PeerHangMap] = field(default_factory=dict)
     subscription_store: Any | None = None
+    echo_origins: EchoOrigins | None = None
 
     def per_peer_contention(self) -> bool:
         return master_per_peer_slot_contention(
@@ -583,7 +585,7 @@ def peer_accepts_group_dmrd_packet(
     """True when group/vcsbk DMRD passes per-hotspot slot gate (OPTIONS checked separately).
 
     Special service TGs (9990–9999: echo/parrot/playback) are exempt from
-    per-peer slot contention. Their delivery is already gated by RX_PEER matching
+    per-peer slot contention. Their delivery is already gated by caller matching
     in ``_peer_should_receive_dmrd``; applying the per-peer busy/hangtime gate
     on top blocks the echo's own playback from reaching the loopback peer.
     Legacy parity: ``bridge_master.to_target`` contention compares TGID + time

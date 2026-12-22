@@ -46,7 +46,7 @@ inject-only proxy enforces the same explicitly:
 
 - **Point-to-point delivery.** Echo playback (TG 9990) and on-demand service
   TGs (**9991–9999**) are delivered **only** to the exact peer that originated
-  the call (`RX_PEER` on the active slot), **never** to other hotspots of the
+  the call (remembered per caller and TG), **never** to other hotspots of the
   same user. There is no fuzzy matching on the source DMR ID.
 - **Single-peer fallback.** When only one peer is connected, the packet is
   delivered to it (legacy single-peer behaviour).

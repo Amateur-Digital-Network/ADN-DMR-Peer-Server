@@ -8,8 +8,14 @@
 
 from __future__ import annotations
 
+import pytest
+from tests.harness.deterministic import DeterministicScenario, PacketSpec
+from tests.support.hbp_repeat_stack import RecordingTransport
+
+from adn_server.application.routing.echo_origins import EchoOrigins
 from adn_server.application.routing.helpers import synthetic_group_dmrd_route_packet
-from adn_server.domain import bytes_3, bytes_4
+from adn_server.domain import bytes_3, bytes_4, int_id
+from adn_server.infrastructure.acl_router import InMemoryAclRouter
 from adn_server.infrastructure.config_normalizer import ensure_system_runtime_config
 from adn_server.infrastructure.twisted_adapters.udp_hbp import HBPProtocol
 
@@ -121,3 +127,63 @@ def test_special_tg_9991_same_isolation() -> None:
     pkt = _make_echo_packet(rf_src_base, 9991)
     assert proto._peer_should_receive_dmrd(peer_b, pkt)
     assert not proto._peer_should_receive_dmrd(peer_a, pkt)
+
+
+_PEER_A, _ADDR_A = bytes_4(730039101), ("127.0.0.1", 62031)
+_PEER_B, _ADDR_B = bytes_4(730039210), ("127.0.0.1", 62040)
+_CALLER_A, _CALLER_B = 7300391, 7300392
+
+
+def _shared_master() -> HBPProtocol:
+    proto = HBPProtocol(
+        "TEST", _master_config(), router=InMemoryAclRouter(), dmrd_received=lambda *_a, **_k: True,
+    )
+    proto.transport = RecordingTransport()
+    for peer_id, addr in ((_PEER_A, _ADDR_A), (_PEER_B, _ADDR_B)):
+        proto._peers[peer_id] = {"CONNECTION": "YES", "OPTIONS": b"", "SOCKADDR": addr}
+    proto._refresh_connected_peer_count()
+    return proto
+
+
+def _key_up(proto: HBPProtocol, peer_id: bytes, addr: tuple[str, int], caller: int, tgid: int, stream: int) -> None:
+    base = PacketSpec(peer_id=int_id(peer_id), rf_src=caller, dst_id=tgid, slot=2, stream_id=stream)
+    proto.datagramReceived(DeterministicScenario.voice_head_spec(base).data(), addr)
+
+
+def _echo_reaches(proto: HBPProtocol, caller: int) -> list[tuple[str, int]]:
+    proto.transport.clear()
+    proto.send_peers(_make_echo_packet(caller, 9990))
+    return [addr for _pkt, addr in proto.transport.sent]
+
+
+@pytest.mark.parametrize("other_tg", [9990, 730])
+def test_echo_returns_to_its_caller_after_another_peer_keys_the_slot(other_tg: int) -> None:
+    proto = _shared_master()
+    _key_up(proto, _PEER_A, _ADDR_A, _CALLER_A, 9990, 0xA1)
+    _key_up(proto, _PEER_B, _ADDR_B, _CALLER_B, other_tg, 0xB1)
+    assert proto.STATUS[2]["RX_PEER"] == _PEER_B
+    assert _echo_reaches(proto, _CALLER_A) == [_ADDR_A]
+
+
+def test_echo_follows_the_caller_to_the_hotspot_last_used() -> None:
+    proto = _shared_master()
+    _key_up(proto, _PEER_A, _ADDR_A, _CALLER_A, 9990, 0xA1)
+    _key_up(proto, _PEER_B, _ADDR_B, _CALLER_A, 9990, 0xA2)
+    assert _echo_reaches(proto, _CALLER_A) == [_ADDR_B]
+
+
+def test_monitor_gets_the_same_origin_the_downlink_uses() -> None:
+    proto = _shared_master()
+    _key_up(proto, _PEER_A, _ADDR_A, _CALLER_A, 9990, 0xA1)
+    ctx = proto.downlink_context_for_monitor()
+    assert ctx.echo_origins.peer_for(9990, bytes_3(_CALLER_A)) == _PEER_A
+
+
+def test_old_origins_are_dropped_when_a_new_caller_arrives() -> None:
+    origins = EchoOrigins()
+    origins.note(9990, bytes_3(1), _PEER_A, 0.0)
+    origins.note(9990, bytes_3(2), _PEER_A, 200.0)
+    origins.note(9990, bytes_3(3), _PEER_B, 301.0)
+    assert origins.peer_for(9990, bytes_3(1)) is None
+    assert origins.peer_for(9990, bytes_3(2)) == _PEER_A
+    assert origins.peer_for(9990, bytes_3(3)) == _PEER_B

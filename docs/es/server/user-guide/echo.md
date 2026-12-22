@@ -47,7 +47,7 @@ explícitamente:
 
 - **Entrega punto-a-punto.** La reproducción del eco (TG 9990) y los TG de
   servicio bajo demanda (**9991–9999**) se entregan **sólo** al peer exacto
-  que originó la llamada (`RX_PEER` en el slot activo), **nunca** a otros
+  que originó la llamada (se recuerda por llamante y TG), **nunca** a otros
   hotspots del mismo usuario. No hay matching difuso del ID DMR de origen.
 - **Fallback a peer único.** Cuando sólo hay un peer conectado, el paquete se
   le entrega (comportamiento legado de peer único).
