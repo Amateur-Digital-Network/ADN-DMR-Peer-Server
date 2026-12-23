@@ -47,6 +47,7 @@ plugins/example/example-events/
 plugins/example/**/__pycache__/
 !plugins/voice-announcements/
 !plugins/voice-announcements/**
+plugins/voice-announcements/config.yaml
 plugins/voice-announcements/**/__pycache__/
 !plugins/echo/
 !plugins/echo/**

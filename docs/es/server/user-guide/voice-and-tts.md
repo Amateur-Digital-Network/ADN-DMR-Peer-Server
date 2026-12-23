@@ -1,6 +1,6 @@
 # Voz, anuncios y TTS
 
-> **Los anuncios programados y el TTS son un plugin** — `plugins/voice-announcements/`, activado por defecto. La configuración no cambia (este fichero); el plugin la sigue cada 15 s y el servidor le autoriza exactamente los TGs e IDs DMR que usan sus ítems (se puede ajustar con `PLUGINS.send.voice-announcements`, ver [Plugins](plugins.md#envío-de-datos-y-voz-de-grupo-opcional)). El ident de voz, los 999x a demanda y el aviso de desconexión siguen en el núcleo.
+> **Los anuncios programados y el TTS son un plugin** — `plugins/voice-announcements/`, activado por defecto. Los anuncios siguen en `adn-voice.yaml` por retrocompatibilidad. Para desactivar el plugin o cambiar sus tiempos, copia su `config.example.yaml` a `config.yaml` (ignorado por git); sin ese archivo funciona con los valores por defecto. La configuración no cambia (este fichero); el plugin la sigue cada 15 s y el servidor le autoriza exactamente los TGs e IDs DMR que usan sus ítems (se puede ajustar con `PLUGINS.send.voice-announcements`, ver [Plugins](plugins.md#envío-de-datos-y-voz-de-grupo-opcional)). El ident de voz, los 999x a demanda y el aviso de desconexión siguen en el núcleo.
 
 ## Ficheros de configuración
 

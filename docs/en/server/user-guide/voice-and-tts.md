@@ -1,6 +1,6 @@
 # Voice, announcements, and TTS
 
-> **Scheduled announcements and TTS are a plugin** — `plugins/voice-announcements/`, enabled by default. Configuration is unchanged (this file); the plugin follows it every 15 s and the server grants it exactly the talkgroups and DMR IDs its items use (override with `PLUGINS.send.voice-announcements`, see [Plugins](plugins.md#sending-unit-data-and-group-voice-opt-in)). Voice ident, on-demand 999x and disconnected prompts stay in the core.
+> **Scheduled announcements and TTS are a plugin** — `plugins/voice-announcements/`, enabled by default. The announcements stay in `adn-voice.yaml` for backward compatibility. To turn the plugin off or change its timing, copy its `config.example.yaml` to `config.yaml` (ignored by git); without that file it runs with the default values. Configuration is unchanged (this file); the plugin follows it every 15 s and the server grants it exactly the talkgroups and DMR IDs its items use (override with `PLUGINS.send.voice-announcements`, see [Plugins](plugins.md#sending-unit-data-and-group-voice-opt-in)). Voice ident, on-demand 999x and disconnected prompts stay in the core.
 
 ## Configuration files
 
