@@ -35,6 +35,9 @@ from ..domain.protocol import ServerPlugin
 
 logger = logging.getLogger(__name__)
 
+# Its announcements were part of the core and are configured in adn-voice.yaml: installs that
+# never had a config.yaml of their own must keep playing them.
+_RUNS_WITHOUT_CONFIG = frozenset({"voice-announcements"})
 _RESERVED_KEYS = frozenset({"enabled", "depends_on", "hot_reload_seconds"})
 
 
@@ -54,6 +57,8 @@ def scan_plugin_dirs(directory: Path) -> list[PluginEntry]:
             continue
         cfg_path = child / "config.yaml"
         if not cfg_path.is_file():
+            if child.name in _RUNS_WITHOUT_CONFIG:
+                entries.append(PluginEntry(name=child.name, config_path=cfg_path, config={"enabled": True}))
             continue
         try:
             raw = yaml.safe_load(cfg_path.read_text(encoding="utf-8")) or {}
