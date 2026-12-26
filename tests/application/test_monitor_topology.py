@@ -26,8 +26,6 @@ import pytest
 
 from adn_server.application.report.monitor_topology import (
     expand_inject_proxy_systems,
-    remap_inject_proxy_voice_event,
-    remap_inject_proxy_voice_event_for_peer,
     remap_inject_proxy_voice_events,
 )
 from adn_server.application.report.payloads import build_topology
@@ -189,9 +187,7 @@ def test_remap_voice_event_inject_proxy(
     peers = {bytes_4(rid): _peer() for spec in peer_specs for rid in spec}
     peer_slots = {bytes_4(rid): slot_map[rid] for spec in peer_specs for rid in spec}
     config = _proxy_config(peers)
-    remapped = remap_inject_proxy_voice_event(
-        raw, config, config["SYSTEMS"], peer_slots
-    )
+    remapped = remap_inject_proxy_voice_events(raw, config, config["SYSTEMS"], peer_slots)[0]
     if expect.get("unchanged"):
         assert remapped == raw
         return
@@ -300,7 +296,7 @@ def test_obp_bridge_tx_fans_out_only_to_peers_with_matching_static_tg() -> None:
 
 def test_remap_voice_event_passes_through_non_proxy_systems() -> None:
     raw = "GROUP VOICE,START,RX,ECHO,1,9990,730039101,2,9990"
-    assert remap_inject_proxy_voice_event(raw, {}, {}) == raw
+    assert remap_inject_proxy_voice_events(raw, {}, {}) == [raw]
 
 
 def test_private_voice_tx_remaps_to_dest_peer_id_not_tg_subscription() -> None:
@@ -429,19 +425,6 @@ def test_hangtime_blocks_monitor_tx_fanout_to_blocked_peer() -> None:
     assert tx_systems == {"SYSTEM-8"}
 
 
-def test_remap_voice_event_for_single_peer() -> None:
-    peer = bytes_4(730039101)
-    peers = {peer: _peer(options=b"TS2=7305;")}
-    config = _proxy_config(peers)
-    peer_slots = {peer: 7}
-    raw = "GROUP VOICE,START,TX,SYSTEM,4100887026,73010,7000002,2,7305"
-    mapped = remap_inject_proxy_voice_event_for_peer(
-        raw, config, config["SYSTEMS"], peer, peer_slots,
-    )
-    assert mapped is not None
-    assert mapped.startswith("GROUP VOICE,START,TX,SYSTEM-7,")
-
-
 def test_remap_announcement_tx_fans_out_to_ua_only_peer() -> None:
     """Inject START,TX on SYSTEM reaches peers with dynamic UA but no static OPTIONS TG."""
     peer = bytes_4(730039210)
@@ -505,6 +488,55 @@ def test_echo_tx_uses_rx_peer_when_rf_src_fuzzy_matches_sibling() -> None:
     # Must remap to SYSTEM-1 (peer_origin slot), NOT SYSTEM-5 (peer_sibling)
     assert parts[3] == "SYSTEM-1"
     assert parts[5] == "9990"  # echo id preserved for TX chip display
+
+
+@pytest.mark.parametrize("slot_tg", [9990, 730])
+def test_echo_tx_highlights_the_caller_after_another_peer_keys_the_slot(slot_tg: int) -> None:
+    from adn_server.application.routing.downlink import DownlinkContext
+    from adn_server.application.routing.echo_origins import EchoOrigins
+    from adn_server.domain import bytes_3
+
+    caller, other = bytes_4(714000103), bytes_4(730039210)
+    peers = {caller: _peer(), other: _peer()}
+    config = _proxy_config(peers)
+    origins = EchoOrigins()
+    origins.note(9990, bytes_3(7140023), caller, 0.0)
+    ctx = DownlinkContext(
+        config=config,
+        system_name="SYSTEM",
+        sys_cfg=config["SYSTEMS"]["SYSTEM"],
+        peers=peers,
+        status={2: {"RX_PEER": other, "RX_TGID": bytes_3(slot_tg)}},
+        connected_count=2,
+        echo_origins=origins,
+    )
+    raw = "GROUP VOICE,START,TX,SYSTEM,2693411696,9990,7140023,2,9990"
+    events = remap_inject_proxy_voice_events(
+        raw, config, config["SYSTEMS"], {caller: 1, other: 5}, downlink_ctx=ctx,
+    )
+    assert [ev.split(",")[3] for ev in events] == ["SYSTEM-1"]
+
+
+def test_echo_tx_ignores_the_slot_owner_when_it_is_on_another_tg() -> None:
+    from adn_server.application.routing.downlink import DownlinkContext
+    from adn_server.domain import bytes_3
+
+    other = bytes_4(730039210)
+    peers = {other: _peer(), bytes_4(714000103): _peer()}
+    config = _proxy_config(peers)
+    ctx = DownlinkContext(
+        config=config,
+        system_name="SYSTEM",
+        sys_cfg=config["SYSTEMS"]["SYSTEM"],
+        peers=peers,
+        status={2: {"RX_PEER": other, "RX_TGID": bytes_3(730)}},
+        connected_count=2,
+    )
+    raw = "GROUP VOICE,START,TX,SYSTEM,2693411696,9990,7140023,2,9990"
+    events = remap_inject_proxy_voice_events(
+        raw, config, config["SYSTEMS"], {other: 5}, downlink_ctx=ctx,
+    )
+    assert "SYSTEM-5" not in [ev.split(",")[3] for ev in events]
 
 
 def test_echo_tx_falls_back_without_downlink_ctx() -> None:

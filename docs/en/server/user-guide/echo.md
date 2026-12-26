@@ -37,6 +37,24 @@ sudo systemctl enable --now adn-echo
 
 The main server exposes an **ECHO** master on **TG 9990** for the echo bridge. The standalone **echo** service is a separate process with its own config that connects to that master.
 
+## Private echo
+
+A **private call to 9990** is answered by the server itself, with the `plugins/echo/` plugin. To activate it:
+
+```bash
+cp plugins/echo/config.example.yaml plugins/echo/config.yaml
+systemctl reload adn-server
+```
+
+It does not use the **ECHO** master nor the `adn-echo` service, and changes nothing in the group echo.
+
+- The hotspot hears its own over 2 s after the PTT is released, as a private call from 9990. Nobody else hears it.
+- Any number of hotspots can use it at the same time; the group echo plays to one call per slot.
+- Transmitting again cancels the playback. Until it ends, no other traffic reaches that slot.
+- `max_record_s` (60) and `delay_s` (2) are in `plugins/echo/config.yaml`, which git ignores; `enabled: false` turns it off.
+
+The radio must accept private calls from 9990 to open audio.
+
 ## Multi-hotspot behaviour (inject-only proxy)
 
 When hotspots attach through the **integrated proxy** (`PROXY`), several radios
@@ -46,7 +64,7 @@ inject-only proxy enforces the same explicitly:
 
 - **Point-to-point delivery.** Echo playback (TG 9990) and on-demand service
   TGs (**9991–9999**) are delivered **only** to the exact peer that originated
-  the call (`RX_PEER` on the active slot), **never** to other hotspots of the
+  the call (remembered per caller and TG), **never** to other hotspots of the
   same user. There is no fuzzy matching on the source DMR ID.
 - **Single-peer fallback.** When only one peer is connected, the packet is
   delivered to it (legacy single-peer behaviour).

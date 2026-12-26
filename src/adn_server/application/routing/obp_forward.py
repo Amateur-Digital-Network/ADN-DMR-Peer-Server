@@ -54,7 +54,7 @@ from ...domain.dmr import decode
 from ...domain.dmr.const import LC_OPT
 from ..subscription.obp_source_ops import ensure_obp_source_for_tg_store, obp_source_needs_ensure
 from ..subscription.subscription_queries import store_has_table
-from .helpers import group_voice_tg_ingress_collision, loss_percent, obp_is_canonical_ingress, seq_advance, unit_data_reportable
+from .helpers import loss_percent, obp_is_canonical_ingress, seq_advance, tg_has_active_conversation, unit_data_reportable
 from .loop_guard import loop_guard_drops
 
 logger = logging.getLogger(__name__)
@@ -197,7 +197,7 @@ class ObpForwardMixin:
                 dst_id=dst_id, stream_id=stream_id, pkt_time=pkt_time,
             ):
                 return False
-            if group_voice_tg_ingress_collision(
+            if tg_has_active_conversation(
                 protocols, systems_cfg, dst_id, stream_id, rf_src, pkt_time,
             ):
                 self._log_ingress_warning_once(

@@ -4,7 +4,7 @@ Drop-in extensions live under `plugins/<name>/`. The server loads them at runtim
 
 ## Reference skeleton
 
-[`example/`](example/) is the only plugin versioned in this repository. It is **disabled by default** (`enabled: false` in `config.yaml`). Use it as a minimal, working template (clean architecture layout, event handling, JSON output on call end).
+[`voice-announcements/`](voice-announcements/) (enabled by default) and [`echo/`](echo/) (copy its `config.example.yaml` to `config.yaml` to activate it) are versioned here. [`example/`](example/) is the skeleton to start from; it is **disabled by default** (`enabled: false` in `config.yaml`). Use it as a minimal, working template (clean architecture layout, event handling, JSON output on call end).
 
 To try it locally, set `enabled: true` in `plugins/example/config.yaml` and reload the server (`systemctl reload adn-server`).
 

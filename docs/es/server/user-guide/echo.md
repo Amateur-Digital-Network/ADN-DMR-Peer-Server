@@ -37,6 +37,24 @@ sudo systemctl enable --now adn-echo
 
 El servidor principal expone un master **ECHO** en **TG 9990** para el bridge de eco. El servicio **echo** independiente es un proceso aparte con su propia config que se conecta a ese master.
 
+## Eco privado
+
+La **llamada privada al 9990** la atiende el propio servidor, con el plugin `plugins/echo/`. Para activarlo:
+
+```bash
+cp plugins/echo/config.example.yaml plugins/echo/config.yaml
+systemctl reload adn-server
+```
+
+No usa el master **ECHO** ni el servicio `adn-echo`, y no cambia nada del eco de grupo.
+
+- El hotspot oye su propia transmisión 2 s después de soltar el PTT, como llamada privada desde el 9990. Nadie más la oye.
+- Lo puede usar cualquier cantidad de hotspots a la vez; el eco de grupo reproduce una llamada por slot.
+- Volver a transmitir cancela la reproducción. Hasta que termina, no entra otro tráfico a ese slot.
+- `max_record_s` (60) y `delay_s` (2) están en `plugins/echo/config.yaml`, que git ignora; `enabled: false` lo desactiva.
+
+La radio debe aceptar llamadas privadas desde el 9990 para abrir audio.
+
 ## Comportamiento con varios hotspots (proxy inject-only)
 
 Cuando los hotspots se conectan a través del **proxy integrado** (`PROXY`),
@@ -47,7 +65,7 @@ explícitamente:
 
 - **Entrega punto-a-punto.** La reproducción del eco (TG 9990) y los TG de
   servicio bajo demanda (**9991–9999**) se entregan **sólo** al peer exacto
-  que originó la llamada (`RX_PEER` en el slot activo), **nunca** a otros
+  que originó la llamada (se recuerda por llamante y TG), **nunca** a otros
   hotspots del mismo usuario. No hay matching difuso del ID DMR de origen.
 - **Fallback a peer único.** Cuando sólo hay un peer conectado, el paquete se
   le entrega (comportamiento legado de peer único).

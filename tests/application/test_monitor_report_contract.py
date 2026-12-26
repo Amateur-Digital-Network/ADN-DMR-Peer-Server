@@ -39,14 +39,13 @@ from tests.support.monitor_ctable_sim import (
     count_masters,
     ctable_with_virtual_masters,
     empty_ctable,
-    sparse_expand_buggy,
     update_ctable_from_config,
 )
 
 from adn_server.application.report.dashboard_state import build_dashboard_state
 from adn_server.application.report.monitor_topology import (
     expand_inject_proxy_systems,
-    remap_inject_proxy_voice_event,
+    remap_inject_proxy_voice_events,
 )
 from adn_server.application.report.payloads import build_topology
 from adn_server.domain.value_objects import bytes_4
@@ -116,22 +115,6 @@ def _system_n_names(config: dict[str, Any], *, target: str = "SYSTEM") -> set[st
     return {name for name in config if name.startswith(f"{target}-")}
 
 
-def test_sparse_expansion_fails_monitor_master_preservation_contract() -> None:
-    """Regression: sparse SYSTEM-N-only snapshots delete 99+ masters on monitor update."""
-    peer_specs = [(730039101, 4), (7301896, 6), (7301795, 1)]
-    runtime = _inject_runtime_systems(peer_specs)
-    slots = _peer_slots(peer_specs)
-    sparse = sparse_expand_buggy(_proxy_config(), runtime, slots)
-
-    ctable = ctable_with_virtual_masters(max_slots=MAX_PEERS)
-    before = count_masters(ctable)
-    update_ctable_from_config(sparse, ctable)
-
-    assert before == MAX_PEERS + 2  # SYSTEM-0..101 + ECHO + D-APRS-0
-    assert count_masters(ctable) == 2 + len(_system_n_names(sparse))
-    assert count_masters(ctable) < 10
-
-
 def test_full_expansion_passes_monitor_master_preservation_contract() -> None:
     """Healthy monitor CTABLE must survive every server report push."""
     peer_specs = [(730039101, 4), (7301896, 6), (7301795, 1)]
@@ -162,43 +145,6 @@ def test_full_expansion_surfaces_all_hotspot_peers_on_fresh_monitor() -> None:
 
     assert count_masters(ctable) == MAX_PEERS + 2
     assert count_master_peers(ctable) == len(peer_specs)
-
-
-def test_legacy_boot_sequence_echo_then_full_loses_hotspot_peers() -> None:
-    """2026-06 prod outage: first snapshot ECHO only, then full Chile proxy — legacy update drops peers."""
-    peer_specs = [
-        (7300444, 1),
-        (7301795, 3),
-        (730197002, 0),
-        (730179501, 2),
-        (7303246, 4),
-        (730039101, 5),
-        (7301896, 6),
-    ]
-    full_systems = _production_snapshot(peer_specs)
-    full_systems["ECHO"] = {
-        "MODE": "MASTER",
-        "ENABLED": True,
-        "PEERS": {bytes_4(9990): _peer(9990)},
-    }
-    full_config = config_from_systems(full_systems)
-    echo_only = config_from_systems(
-        {
-            "ECHO": {
-                "MODE": "MASTER",
-                "ENABLED": True,
-                "PEERS": {bytes_4(9990): _peer(9990)},
-            }
-        }
-    )
-
-    ctable = empty_ctable()
-    apply_config_to_ctable(echo_only, ctable)
-    assert count_masters(ctable) == 1
-    apply_config_to_ctable(full_config, ctable)
-
-    assert count_masters(ctable) == 1
-    assert count_master_peers(ctable) == 1
 
 
 def test_slim_boot_sequence_echo_then_full_keeps_all_chile_hotspot_peers() -> None:
@@ -293,28 +239,6 @@ def _doc_to_runtime(doc: dict[str, Any]) -> dict[str, Any]:
     for name in doc.get("ctable", {}).get("OPENBRIDGES") or {}:
         out[name] = {"MODE": "OPENBRIDGE", "ENABLED": True, "PEERS": {}}
     return out
-
-
-def test_truncated_monitor_ctable_cannot_show_system_n_peers() -> None:
-    """Characterization: legacy update path never creates SYSTEM-N rows (pre-D-25 monitor bug)."""
-    peer_specs = [(730039101, 4), (7301896, 6)]
-    full = _production_snapshot(peer_specs)
-    damaged = empty_ctable()
-    damaged["MASTERS"] = {
-        "ECHO": {"PEERS": {}},
-        "D-APRS-0": {"PEERS": {}},
-        "D-APRS-1": {"PEERS": {}},
-    }
-    damaged["OPENBRIDGES"] = {"OBP-CL": {"STREAMS": {}}}
-
-    update_ctable_from_config(full, damaged)
-
-    assert count_masters(damaged) == 2
-    assert count_master_peers(damaged) == 0
-    assert "SYSTEM-4" not in damaged["MASTERS"]
-    assert "SYSTEM-6" not in damaged["MASTERS"]
-    assert full["SYSTEM-4"]["PEERS"]
-    assert full["SYSTEM-6"]["PEERS"]
 
 
 def test_report_wire_emits_dashboard_state_only() -> None:
@@ -427,9 +351,7 @@ def test_voice_event_remap_updates_monitor_hotspot_timeslot() -> None:
     apply_config_to_ctable(full, ctable)
 
     raw = "GROUP VOICE,START,RX,SYSTEM,3262598598,730039101,730039101,2,730444"
-    remapped = remap_inject_proxy_voice_event(
-        raw, _proxy_config(), runtime, _peer_slots(peer_specs)
-    )
+    remapped = remap_inject_proxy_voice_events(raw, _proxy_config(), runtime, _peer_slots(peer_specs))[0]
     parts = remapped.split(",")
     assert parts[3] == "SYSTEM-4"
     assert 730039101 in ctable["MASTERS"]["SYSTEM-4"]["PEERS"]

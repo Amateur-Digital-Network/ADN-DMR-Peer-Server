@@ -1,0 +1,13 @@
+# Template: copy it to config.yaml (ignored by git, so an update never touches it).
+# Without config.yaml the plugin is not loaded.
+#
+# Echo on a private call to 9990: the hotspot hears its own over played back.
+# Any number of hotspots can use it at once. The group echo on TG 9990 is the
+# separate adn-echo service and does not depend on this plugin.
+enabled: true
+
+# Longest over kept, in seconds (1-120). The rest of a longer over is not played back.
+max_record_s: 60
+
+# Pause between the end of the over and its playback, in seconds (0-10).
+delay_s: 2

@@ -52,6 +52,12 @@ their counts. A datagram that is not an Open DMR Terminal keep-alive opens no
 session and spends no login, nor does an ID that is not a 24-bit DMR ID. The section is validated at start. Changes need a restart
 (`SIGHUP` is ignored; `SIGUSR2` reopens the log files).
 
+A status probe can tell from outside that the gateway and its MASTER are up: a
+keep-alive from ID `4294967295` (the HBP status-probe ID, which every MASTER
+accepts) gets the MASTER's CHALLENGE, and the session ends there; it never logs
+in. If the MASTER refuses it, the probe gets a CLOSE. Terminals still get
+silence on a refused login, as with BrandMeister.
+
 ## Running
 
 ```bash

@@ -5,7 +5,6 @@
 from __future__ import annotations
 
 from adn_server.application.routing.helpers import (
-    group_voice_tg_ingress_collision,
     hbp_ingress_downlink_session_blocks_tx,
     hbp_ingress_new_stream_collision,
     hbp_master_ingress_repeat_allowed,
@@ -153,74 +152,8 @@ def test_master_repeat_allowed_for_slot_owner_continuation() -> None:
     )
 
 
-def test_group_voice_tg_collision_rejects_second_hbp_stream() -> None:
-    now = 1_000_000.0
-    master_status = {
-        2: _active_rx_slot(tgid=_TG_A, stream_id=_STREAM_A, t=now),
-    }
-    master_status[2]["RX_RFS"] = bytes_3(730039264)
-    protocols = {"M1": type("P", (), {"STATUS": master_status})()}
-    systems = {"M1": {"MODE": "MASTER"}}
-    assert group_voice_tg_ingress_collision(
-        protocols, systems, _TG_A, _STREAM_B, bytes_3(730039265), now + 0.1,
-    )
-
-
-def test_group_voice_tg_collision_rejects_obp_while_hbp_active() -> None:
-    now = 1_000_000.0
-    master_status = {1: _active_rx_slot(tgid=bytes_3(730500), stream_id=_STREAM_A, t=now)}
-    master_status[1]["RX_RFS"] = bytes_3(730039266)
-    obp_status: dict[bytes, dict] = {}
-    protocols = {
-        "M1": type("P", (), {"STATUS": master_status})(),
-        "OBP": type("P", (), {"STATUS": obp_status})(),
-    }
-    systems = {"M1": {"MODE": "MASTER"}, "OBP": {"MODE": "OPENBRIDGE"}}
-    assert group_voice_tg_ingress_collision(
-        protocols, systems, bytes_3(730500), _STREAM_B, bytes_3(730039256), now + 0.1,
-    )
-
-
-def test_group_voice_tg_collision_rejects_fresh_obp_stream() -> None:
-    """Active OBP leg with recent packets must block a new HBP stream on the same TG."""
-    now = 1_000_000.0
-    obp_stream = bytes_4(0x3E7A0F77)
-    obp_status = {
-        obp_stream: {
-            "TGID": bytes_3(730500),
-            "START": now - 5.0,
-            "LAST": now - 0.1,
-            "RFS": bytes_3(730039266),
-        },
-    }
-    protocols = {"OBP": type("P", (), {"STATUS": obp_status})()}
-    systems = {"OBP": {"MODE": "OPENBRIDGE"}}
-    assert group_voice_tg_ingress_collision(
-        protocols, systems, bytes_3(730500), _STREAM_B, bytes_3(730039256), now,
-    )
-
-
-def test_group_voice_tg_collision_ignores_stale_obp_stream() -> None:
-    """Truncated OBP leg with no recent packets must not block new ingress."""
-    now = 1_000_000.0
-    obp_stream = bytes_4(0x3E7A0F77)
-    obp_status = {
-        obp_stream: {
-            "TGID": bytes_3(730500),
-            "START": now - 60.0,
-            "LAST": now - 45.0,
-            "RFS": bytes_3(730039266),
-        },
-    }
-    protocols = {"OBP": type("P", (), {"STATUS": obp_status})()}
-    systems = {"OBP": {"MODE": "OPENBRIDGE"}}
-    assert not group_voice_tg_ingress_collision(
-        protocols, systems, bytes_3(730500), _STREAM_B, bytes_3(730039256), now,
-    )
-
-
-def test_group_voice_tg_collision_across_hbp_slots() -> None:
-    """Active TG on slot 1 must block a new stream on slot 2 (dual-slot OBP peers)."""
+def test_tg_has_active_conversation_detects_live_qso_on_slot_1() -> None:
+    """A live TG on slot 1 blocks a new stream wherever it arrives (dual-slot OBP peers)."""
     now = 1_000_000.0
     master_status = {
         1: _active_rx_slot(tgid=bytes_3(730500), stream_id=_STREAM_A, t=now),
@@ -228,7 +161,7 @@ def test_group_voice_tg_collision_across_hbp_slots() -> None:
     master_status[1]["RX_RFS"] = bytes_3(730039266)
     protocols = {"M1": type("P", (), {"STATUS": master_status})()}
     systems = {"M1": {"MODE": "MASTER"}}
-    assert group_voice_tg_ingress_collision(
+    assert tg_has_active_conversation(
         protocols, systems, bytes_3(730500), _STREAM_B, bytes_3(730039267), now + 0.1,
     )
 

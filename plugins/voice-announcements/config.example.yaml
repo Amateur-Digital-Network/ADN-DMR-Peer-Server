@@ -1,3 +1,6 @@
+# Template: to change something, copy it to config.yaml (ignored by git) and edit the copy.
+# Without config.yaml the plugin runs with these same values.
+#
 # Scheduled announcements, TTS and voice beacons (moved out of the core).
 # The items themselves stay where they were: VOICE.ANNOUNCEMENTS and
 # VOICE.TTS_ANNOUNCEMENTS in adn-voice.yaml (re-read every 15 s).

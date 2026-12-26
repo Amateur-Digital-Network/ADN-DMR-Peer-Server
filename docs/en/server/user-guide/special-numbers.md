@@ -135,5 +135,6 @@ Many small IDs (0–5, 9, etc.) and the **999x service** range are excluded from
 | **4000** (unit) | Disconnect dynamics; not routed as PC; voice status reply from ID 4000 (`TG4000_VOICE`) |
 | **9991–9999** | On-demand / information audio (trigger TG); playback uses `VOICE.DMR_ID` → TG **9** (TS2) |
 | **9** | Service/prompt lane (short server audio); reserved for auto-bridges; internal **TGID** on TS2 legs |
-| **9990** | Echo bridge TG (with ECHO system) |
+| **9990** (group) | Echo bridge TG (with ECHO system) |
+| **9990** (unit) | [Private echo](echo.md#private-echo), answered by the `echo` plugin |
 | **16777215** | All-call (default voice-ident destination unless overridden) |

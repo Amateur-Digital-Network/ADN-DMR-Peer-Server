@@ -82,9 +82,6 @@ def decode_ta(buf: bytes) -> str:
     return out[:ta_size].decode("ascii", errors="replace")
 
 
-decode_7bit = decode_ta  # backwards-compatible alias
-
-
 VALID_TA_TEXT_FORMATS = frozenset({"utf8", "iso8", "7bit"})
 
 

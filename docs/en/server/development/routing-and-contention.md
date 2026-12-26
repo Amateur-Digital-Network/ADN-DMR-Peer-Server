@@ -302,7 +302,7 @@ flowchart TD
     PKT[DMRD toward peer] --> F1{OPTIONS has TG<br/>or dynamic active?}
     F1 -->|No| DROP[Do not deliver]
     F1 -->|Yes| F2{Special TG 9990-9999?}
-    F2 -->|Yes| PASS1[Point-to-point:<br/>only RX_PEER (or single peer)]
+    F2 -->|Yes| PASS1[Point-to-point:<br/>only the caller's peer (or single peer)]
     F2 -->|No| F3{Target slot<br/>free?}
     F3 -->|Peer TXing ingress| DROP
     F3 -->|Bridge hold active<br/>different TG| DROP
@@ -325,6 +325,7 @@ flowchart TD
 | **GROUP_HANGTIME** | If the last TG on that slot was different and is within hangtime → block. |
 | **Incompatible SINGLE lock** | SINGLE=1 with a lock on another TG → block, unless it is the lock TG or the peer activated it. |
 | **Stale session** | If the per-peer session has had no frames for `_STALE_PEER_SESSION_TIMEOUT`, it is purged and the slot frees. |
+| **Private call to a plugin** | While a [plugin answers a private call](../user-guide/plugins.md#answering-private-calls) from the hotspot, nothing else is sent to that slot (both slots if simplex). |
 
 ### Special TGs (9990–9999): point-to-point delivery
 
@@ -333,11 +334,12 @@ contention and OPTIONS filters described above, but they are **not** broadcast
 to all peers. On a multi-peer inject-only MASTER they are delivered
 **point-to-point**:
 
-- The packet goes **only** to `RX_PEER` — the exact peer that originated the
-  call on that slot — when `RX_TGID` matches the special TG.
-- If `RX_TGID` does not yet match (e.g. the very first VHEAD of a 9990
-  transmission arrives before `RX_TGID` is updated) and only one peer is
-  connected, it is delivered to that single peer (legacy fallback).
+- The packet goes **only** to the peer its caller last used for that TG. The
+  MASTER remembers it per TG and radio ID (`EchoOrigins`), because the slot's
+  `RX_PEER` changes as soon as another peer keys up, before or during the playback.
+- For a source ID that never called that TG here (a service answering with its own
+  ID), it goes to `RX_PEER` while `RX_TGID` is still the special TG.
+- Otherwise it is delivered only if a single peer is connected (legacy fallback).
 - There is **no fuzzy matching** on the source DMR ID: other hotspots of the
   same user never receive echo or service playback.
 

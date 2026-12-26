@@ -39,6 +39,7 @@ from twisted.internet import reactor
 from twisted.internet.protocol import DatagramProtocol
 
 from ...application.hbp_peer_login import PeerLogin
+from ...application.plugins.application.service_calls import ServiceCalls
 from ...application.proxy.deployment import is_proxy_inject_only
 from ...application.routing.downlink import (
     DownlinkContext,
@@ -50,6 +51,7 @@ from ...application.routing.downlink import (
     remap_dmrd_for_peer,
     track_peer_group_dmrd,
 )
+from ...application.routing.echo_origins import EchoOrigins
 from ...application.routing.helpers import (
     UNIT_DATA_DTYPES,
     clear_peer_rx_status_slots,
@@ -254,6 +256,7 @@ class HBPProtocol(DatagramProtocol):
         get_subscription_store: Callable[[], Any] | None = None,
         mesh_registry: MeshCodecRegistry | None = None,
         dynamic_tg_uc: Any = None,
+        service_calls: ServiceCalls | None = None,
     ) -> None:
         self._CONFIG = config
         self._system = system_name
@@ -279,6 +282,7 @@ class HBPProtocol(DatagramProtocol):
         self._on_dmra_fragment_stored = on_dmra_fragment_stored
         self._mesh_registry = mesh_registry if mesh_registry is not None else _DEFAULT_MESH_REGISTRY
         self._dynamic_tg_uc = dynamic_tg_uc
+        self._service_calls = service_calls
         self._config = config.get("SYSTEMS", {}).get(system_name, {})
         # SUB_MAP_LEARN, decided once per config (ingress checks it on every frame)
         self._learns_sub_map = system_learns_sub_map(self._config)
@@ -306,6 +310,7 @@ class HBPProtocol(DatagramProtocol):
             self._peer_voice_slots: dict[bytes, dict[int, dict[str, Any]]] = {}
             self._peer_voice_hangtime: dict[bytes, dict[int, tuple[int, float]]] = {}
             self._downlink_drop_logged: dict[tuple[bytes, str], float] = {}
+            self._echo_origins = EchoOrigins()
             self._config_push_delayed = None
             self._config_push_throttle = ConfigPushThrottle()
             self._refresh_connected_peer_count()
@@ -394,6 +399,7 @@ class HBPProtocol(DatagramProtocol):
             peer_voice_slots=self._peer_voice_slots,
             peer_voice_hangtime=self._peer_voice_hangtime,
             subscription_store=store,
+            echo_origins=self._echo_origins,
         )
 
     def downlink_context_for_monitor(self) -> DownlinkContext:
@@ -720,6 +726,37 @@ class HBPProtocol(DatagramProtocol):
                 continue
             self._on_release_dynamic_leg(self._system, tgid, slot)
 
+    def _handled_as_service_call(
+        self, peer_id: bytes, slot: int, rf_src: bytes, dst_id: bytes, call_type: str,
+        frame_type: int, dtype_vseq: int, stream_id: bytes, dmrpkt: bytes,
+    ) -> bool:
+        """True for private voice answered by a plugin: neither repeated nor routed.
+
+        Unit data is left alone, also from a hotspot in a call: many radios send their
+        position on PTT release, which must not cancel the reply.
+        """
+        if frame_type == HBPF_DATA_SYNC and (dtype_vseq == 3 or dtype_vseq in UNIT_DATA_DTYPES):
+            return False
+        if call_type == "unit" and self._service_calls.on_private_voice(
+            self._system, peer_id, slot, rf_src, dst_id, stream_id, frame_type, dtype_vseq, dmrpkt,
+            simplex=peer_is_simplex(self._peers[peer_id]),
+        ):
+            return True
+        if not (frame_type == HBPF_DATA_SYNC and dtype_vseq == HBPF_SLT_VTERM):
+            self._service_calls.on_caller_keyed_up(self._system, peer_id, slot)
+        return False
+
+    def _held_by_service_call(self, peer_id: bytes, slot: int) -> bool:
+        return self._service_calls is not None and self._service_calls.holds(self._system, peer_id, slot)
+
+    def send_service_frame(self, peer_id: bytes, packet: bytes) -> bool:
+        """One frame of a plugin's reply to the hotspot whose slot its call holds."""
+        peer = self._peers.get(peer_id)
+        if not isinstance(peer, dict) or peer.get("CONNECTION") != "YES":
+            return False
+        self.transport.write(b"".join([packet[:11], peer_id, packet[15:]]), peer["SOCKADDR"])
+        return True
+
     def _handle_tg4000_packet(
         self,
         peer_id: bytes,
@@ -806,10 +843,14 @@ class HBPProtocol(DatagramProtocol):
                 return bytes_4(int_id(peer_id)) == bytes_4(int_id(rx_peer))
             return self._cached_connected_peer_count() == 1
         # Parrot / echo (9990–9999): point-to-point echo — deliver ONLY to the exact peer
-        # that originated the call (RX_PEER), never to other hotspots of the same user.
+        # that originated the call, never to other hotspots of the same user.
         # Legacy parity: each MASTER had a single peer, so echo naturally returned only
         # to the caller. Multi-peer inject-only proxy must enforce the same explicitly.
         if is_special_tg(str(tgid)):
+            origin = self._echo_origins.peer_for(tgid, packet[5:8])
+            if origin is not None:
+                return peer_id == origin
+            # A service answering with an ID of its own: only the slot tells who called.
             slot_st = self.STATUS.get(slot, {})
             if int_id(slot_st.get("RX_TGID", b"\x00\x00\x00")) == tgid:
                 rx_peer = slot_st.get("RX_PEER", b"")
@@ -968,6 +1009,9 @@ class HBPProtocol(DatagramProtocol):
                     ctx, _peer, _packet, peer, from_ingress=False,
                     voice_slot=_route_parsed[0] if _route_parsed else None,
                 )
+            # After tracking, so an over that ends meanwhile still frees its slot state.
+            if self._held_by_service_call(_peer, 2 if _packet[15] & 0x80 else 1):
+                return
         self.transport.write(_packet, self._peers[_peer]["SOCKADDR"])
 
     def send_prompt_to_peer(self, peer_id: bytes, packet: bytes) -> bool:
@@ -984,6 +1028,8 @@ class HBPProtocol(DatagramProtocol):
         packet = b"".join([packet[:11], peer_id, packet[15:]])
         bits = packet[15]
         slot = 2 if bits & 0x80 else 1
+        if self._held_by_service_call(peer_id, slot):
+            return False
         # The slot gate and tracking are per TG: a private reply (from ID 4000) is checked and
         # tracked as TG 4000 on its slot, so routed group voice does not start under it.
         gate = packet if not bits & 0x40 else synthetic_group_dmrd_burst_packet(
@@ -1150,7 +1196,7 @@ class HBPProtocol(DatagramProtocol):
         for peer_id in self._iter_downlink_peers(route_pkt):
             if exclude_peer and peer_id == exclude_peer:
                 continue
-            if not peer_accepts_dmra(ctx, peer_id, slot, tgid):
+            if not peer_accepts_dmra(ctx, peer_id, slot, tgid) or self._held_by_service_call(peer_id, slot):
                 continue
             for pkt in packets:
                 self.send_peer(peer_id, pkt)
@@ -1392,6 +1438,8 @@ class HBPProtocol(DatagramProtocol):
         self._peer_voice_slots.pop(pk, None)
         self._peer_voice_hangtime.pop(pk, None)
         clear_peer_rx_status_slots(self.STATUS, peer_id)
+        if self._service_calls is not None:
+            self._service_calls.on_peer_disconnected(self._system, peer_id)
 
     def _remove_peer(self, peer_id: bytes) -> None:
         self._on_peer_disconnected(peer_id)
@@ -1495,6 +1543,10 @@ class HBPProtocol(DatagramProtocol):
                     sub_map = self._CONFIG.get("_SUB_MAP")
                     if sub_map is not None:
                         sub_map[_rf_src] = (self._system, _slot, pkt_time, _peer_id)
+                if self._service_calls is not None and self._handled_as_service_call(
+                    _peer_id, _slot, _rf_src, _dst_id, _call_type, _frame_type, _dtype_vseq, _stream_id, _data[20:53],
+                ):
+                    return
                 self.note_dmrd_stream(_peer_id, _rf_src, _stream_id)
                 if (
                     _call_type in ("group", "vcsbk")
@@ -1718,6 +1770,8 @@ class HBPProtocol(DatagramProtocol):
                             self.STATUS[_slot]["RX_TGID"] = _dst_id
                             self.STATUS[_slot]["RX_TIME"] = pkt_time
                             if _call_type in ("group", "vcsbk"):
+                                if is_special_tg(str(_int_dst_id)):
+                                    self._echo_origins.note(_int_dst_id, _rf_src, _peer_id, pkt_time)
                                 track_rx_stream(
                                     self.STATUS[_slot], _stream_id, _peer_id, _rf_src, _dst_id, pkt_time,
                                     ended=_frame_type == HBPF_DATA_SYNC and _dtype_vseq == HBPF_SLT_VTERM,
@@ -2605,6 +2659,7 @@ def HBPProtocolFactory(
     get_subscription_store: Callable[[], Any] | None = None,
     mesh_registry: MeshCodecRegistry | None = None,
     dynamic_tg_uc: Any = None,
+    service_calls: ServiceCalls | None = None,
 ) -> HBPProtocol:
     """Create HBP protocol instance (legacy: one HBSYSTEM per system)."""
     return HBPProtocol(
@@ -2631,4 +2686,5 @@ def HBPProtocolFactory(
         get_subscription_store=get_subscription_store,
         mesh_registry=mesh_registry,
         dynamic_tg_uc=dynamic_tg_uc,
+        service_calls=service_calls,
     )

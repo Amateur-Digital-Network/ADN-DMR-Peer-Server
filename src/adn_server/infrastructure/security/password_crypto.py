@@ -26,7 +26,6 @@
 from __future__ import annotations
 
 import os
-from typing import Optional
 
 try:
     from cryptography.fernet import Fernet
@@ -54,18 +53,6 @@ def get_fernet(key_path: str = "config/encryption_key.secret") -> "Fernet":
         raise RuntimeError("cryptography package required for password_crypto")
     key = get_or_create_key(key_path)
     return Fernet(key)
-
-
-def decrypt_password(encrypted_password: Optional[str], key_path: str = "config/encryption_key.secret") -> Optional[str]:
-    """Decrypt a stored password; return as-is if empty or on failure."""
-    if not encrypted_password:
-        return encrypted_password
-    try:
-        fernet = get_fernet(key_path)
-        decrypted = fernet.decrypt(encrypted_password.encode("utf-8"))
-        return decrypted.decode("utf-8")
-    except Exception:
-        return encrypted_password
 
 
 def decrypt_passwords(

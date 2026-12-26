@@ -46,3 +46,20 @@ class ServerPlugin(Protocol):
 
     def on_shutdown(self) -> None:
         """Flush buffers; stop workers."""
+
+
+class ServiceCall(Protocol):
+    """A private voice call answered by a plugin: one hotspot, one slot. Reactor thread only."""
+
+    system: str
+    peer_id: int
+    slot: int
+    src_id: int
+    dst_id: int
+    stream_id: int
+
+    def send(self, pkt: bytes) -> bool:
+        """Send one DMRD voice frame to the caller; False once the call is over or the frame is refused."""
+
+    def close(self) -> None:
+        """End the call without (more) reply; a terminator passed to ``send`` does it too."""

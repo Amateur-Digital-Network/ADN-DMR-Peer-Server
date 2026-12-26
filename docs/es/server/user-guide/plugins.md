@@ -2,7 +2,7 @@
 
 Los **plugins** drop-in amplían el peer server sin modificar el código del núcleo. El framework está en `src/adn_server/application/plugins/`; cada plugin es un directorio bajo `plugins/<name>/` cargado en tiempo de ejecución.
 
-El repositorio incluye dos plugins: `plugins/voice-announcements/` (anuncios programados, TTS y balizas de voz; **activado por defecto**, ver [Voz, anuncios y TTS](voice-and-tts.md)) y el skeleton de referencia `plugins/example/` (deshabilitado por defecto).
+El repositorio incluye tres plugins: `plugins/voice-announcements/` (anuncios programados, TTS y balizas de voz; **activado por defecto**, ver [Voz, anuncios y TTS](voice-and-tts.md)), `plugins/echo/` (eco por llamada privada al 9990; necesita su `config.yaml`, ver [Echo](echo.md#eco-privado)) y el skeleton de referencia `plugins/example/` (deshabilitado por defecto).
 
 ---
 
@@ -29,7 +29,7 @@ systemctl reload adn-server    # SIGHUP — reescanea plugins/
 
 ## Configuración del servidor (`PLUGINS`)
 
-Bloque opcional en **`adn-server.yaml`** (no está en `adn-server.example.yaml`):
+Bloque opcional en **`adn-server.yaml`** (comentado en `adn-server.example.yaml`):
 
 ```yaml
 PLUGINS:
@@ -45,7 +45,7 @@ PLUGINS:
 | `directory` | Ruta absoluta o relativa al project root |
 | `master_kill` | Desactivación de emergencia — no carga plugins, así que también se detienen los anuncios programados y el TTS |
 | `overrides` | Parches por plugin sin editar `plugins/<name>/config.yaml` |
-| `send` | Permiso por plugin para enviar datos y voz de grupo — ver [Envío](#envío-de-datos-y-voz-de-grupo-opcional) |
+| `send` | Permiso por plugin para enviar datos y voz de grupo — ver [Envío](#envío-de-datos-y-voz-de-grupo-opcional) — y para [atender llamadas privadas](#atender-llamadas-privadas) |
 
 Con **SIGHUP**, el bloque `PLUGINS` se vuelve a leer de `adn-server.yaml` (quitarlo equivale a quitar todo lo que contenía) y `PluginManager.rescan()` carga plugins nuevos, descarga los eliminados y llama `on_reload()` si cambió `config.yaml`.
 
@@ -134,9 +134,44 @@ Cómo las trata el servidor:
 | OpenBridge / `DATA-GATEWAY` | Sin reparto: las tramas del plugin se quedan en este servidor |
 | Eventos | Llegan a los plugins con `is_synthetic=True`, para que un plugin ignore sus propias tramas |
 
-La voz de grupo se enruta **como un anuncio programado** (PTT sintético en el mismo MASTER): por los puentes del TG, OpenBridge incluidos, y a los hotspots de ese MASTER. La voz enrutada puede igual tomar la pierna TX del slot (cada hotspot se queda con el stream que oye primero); solo una radio u otro stream de plugin en la pierna RX hace fallar la trama siguiente. Una trama que el enrutado rechaza se reproduce igual a los hotspots del MASTER, con un WARNING por stream. El terminador libera el slot. No se puede enviar voz privada.
+La voz de grupo se enruta **como un anuncio programado** (PTT sintético en el mismo MASTER): por los puentes del TG, OpenBridge incluidos, y a los hotspots de ese MASTER. La voz enrutada puede igual tomar la pierna TX del slot (cada hotspot se queda con el stream que oye primero); solo una radio u otro stream de plugin en la pierna RX hace fallar la trama siguiente. Una trama que el enrutado rechaza se reproduce igual a los hotspots del MASTER, con un WARNING por stream. El terminador libera el slot. La voz privada solo se puede enviar como respuesta a una [llamada privada que atiende el plugin](#atender-llamadas-privadas).
 
 El ritmo (unos 60 ms por ráfaga) lo marca el plugin, por ejemplo con `call_later`.
+
+---
+
+## Atender llamadas privadas
+
+Un plugin puede ser dueño de uno o más IDs de llamada privada. La **voz** privada a esos IDs llega solo a ese plugin: no se repite a otros hotspots ni se enruta. Cada llamada pertenece a un hotspot y un slot, así que cualquier cantidad de hotspots puede llamar al mismo ID a la vez.
+
+```yaml
+PLUGINS:
+  send:
+    my-plugin:
+      private_ids: [5555]   # 1–99999, salvo 4000 y 9991–9999
+```
+
+- Basta una entrada con `private_ids`; no hace falta `allowed_src_ids`. Un plugin llamado `echo` sin entrada recibe el **9990**.
+- Si dos plugins piden el mismo ID, se lo queda el primero por nombre (WARNING en el log).
+- Los datos (SMS, posición) a ese ID se tratan como antes. Si no hay un plugin cargado para el ID, las llamadas de voz también.
+- Los cambios se aplican con SIGHUP; quitar el ID cancela sus llamadas.
+
+El plugin recibe tres eventos solo para él (no hace falta declararlos en `events`), entregados de inmediato y no en el tick siguiente:
+
+| Evento | Cuándo |
+|--------|--------|
+| `ServiceCallStart` | Primera trama de la llamada |
+| `ServiceCallFrame` | Una ráfaga de voz (`dmrpkt`, `frame_type`, `dtype_vseq`) |
+| `ServiceCallEnd` | `reason` es `RELEASED` (soltó el PTT) o `LOST` (1 s sin tramas): el plugin puede responder. `CANCELLED`, también después de uno de esos: la llamada terminó |
+
+`event.call` tiene `system`, `peer_id`, `slot`, `src_id`, `dst_id` y `stream_id`, además de:
+
+| Método | Función |
+|--------|---------|
+| `send(pkt) -> bool` | Una trama DMRD de voz de la respuesta: privada, desde el ID llamado hacia quien llama, en el slot de la llamada, con un solo stream ID por respuesta. `False` mientras la persona sigue hablando, cuando la llamada terminó o si la trama se rechaza; las tramas pueden adelantarse como mucho cerca de medio segundo al tiempo real |
+| `close()` | Termina la llamada sin respuesta, o la corta. Enviar el terminador también la termina |
+
+Llama a ambos en el hilo del reactor. Hasta que la llamada termina no se envía nada más a ese slot del hotspot (a ambos slots si es simplex), así que termina siempre con un terminador o `close()`; el servidor lo libera 180 s después de que la persona deja de hablar. La llamada se cancela si la persona vuelve a transmitir voz, si el hotspot se desconecta o si el plugin pierde el ID.
 
 ---
 
