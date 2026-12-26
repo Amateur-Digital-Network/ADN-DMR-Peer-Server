@@ -4,6 +4,69 @@ All notable changes to **adn-server** are documented here.
 
 <!-- version list -->
 
+## v2.8.0 (2026-12-26)
+
+### Bug Fixes
+
+- **config**: Spell local_subscriber_ids.json right in the example
+  ([`ae40b6b`](https://github.com/Amateur-Digital-Network/ADN-DMR-Peer-Server/commit/ae40b6b7d74a2b480fe645d20a5dea46be209856))
+
+- **echo**: Return the playback to the hotspot its caller used
+  ([`7acb6de`](https://github.com/Amateur-Digital-Network/ADN-DMR-Peer-Server/commit/7acb6de7d55387beafc2faea0a1819e6c017e846))
+
+- **echo**: Ship the plugin config as a template, not as config.yaml
+  ([`7e941e2`](https://github.com/Amateur-Digital-Network/ADN-DMR-Peer-Server/commit/7e941e2e3582237e52d8921107966ba6e5977881))
+
+- **odtp**: Drop a resumed call's pending voice when the session closes
+  ([`af8a35e`](https://github.com/Amateur-Digital-Network/ADN-DMR-Peer-Server/commit/af8a35e7a0f8b5abd46ae313db7cd72af9737155))
+
+- **odtp**: Keep a terminal's call through mobile-data stalls
+  ([`fbb938f`](https://github.com/Amateur-Digital-Network/ADN-DMR-Peer-Server/commit/fbb938ffaf7a552c2b5322b6cdab28a2c8ad6c39))
+
+- **odtp**: Pace a new call that opens while a resumed backlog drains
+  ([`692abec`](https://github.com/Amateur-Digital-Network/ADN-DMR-Peer-Server/commit/692abec818cff01d6f1424997de5ffbdc7b55dcd))
+
+- **routing**: A slot's stale RX leg no longer makes our own TG busy
+  ([`4c13d16`](https://github.com/Amateur-Digital-Network/ADN-DMR-Peer-Server/commit/4c13d163373a4fd8115972f0372ac10fb3f66208))
+
+- **voice-announcements**: Ship the plugin config as a template
+  ([`07daa7b`](https://github.com/Amateur-Digital-Network/ADN-DMR-Peer-Server/commit/07daa7b3afe2225706ba053ecd7c6542729ef0aa))
+
+### Continuous Integration
+
+- **docker**: Release images build the release commit
+  ([`f143e80`](https://github.com/Amateur-Digital-Network/ADN-DMR-Peer-Server/commit/f143e8058537b072ec0c975b12df541ca7ed6fbe))
+
+### Documentation
+
+- **readme**: Drop the paired monitor version, release bumps README_es.md too
+  ([`23bd524`](https://github.com/Amateur-Digital-Network/ADN-DMR-Peer-Server/commit/23bd52403aa7ef93d493e52b153bdcfa6819531b))
+
+### Features
+
+- **echo**: Echo on a private call to 9990, for any number of hotspots at once
+  ([`8238217`](https://github.com/Amateur-Digital-Network/ADN-DMR-Peer-Server/commit/8238217788ee0b32edadf32d152a680dce8039e7))
+
+- **odtp**: Answer the HBP status-probe ID with the MASTER's challenge
+  ([`354568e`](https://github.com/Amateur-Digital-Network/ADN-DMR-Peer-Server/commit/354568e46fabd483dfc0d9e9afcb5d1e4ef27556))
+
+- **plugins**: Let a plugin answer private calls to an ID
+  ([`a586240`](https://github.com/Amateur-Digital-Network/ADN-DMR-Peer-Server/commit/a5862406cdd742a168afb4fd4655310a0bebe8e5))
+
+### Refactoring
+
+- Drop code only the tests used
+  ([`77d4024`](https://github.com/Amateur-Digital-Network/ADN-DMR-Peer-Server/commit/77d4024807110dbaf8ba124fb344b641b12a92a3))
+
+- **routing**: One TG-busy check; drop dead helper and branch
+  ([`f7544ce`](https://github.com/Amateur-Digital-Network/ADN-DMR-Peer-Server/commit/f7544ce56725bd5259aef7d07a873236e85c7b9b))
+
+### Testing
+
+- Drop tests that no longer apply
+  ([`882add4`](https://github.com/Amateur-Digital-Network/ADN-DMR-Peer-Server/commit/882add4c5c1f516816a765057a8b28b22ebaf340))
+
+
 ## v2.7.1 (2026-11-29)
 
 ### Bug Fixes
