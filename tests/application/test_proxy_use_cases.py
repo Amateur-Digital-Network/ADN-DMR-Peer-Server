@@ -114,6 +114,20 @@ def test_ip_blacklist_blocks_attach() -> None:
     assert is_fail(svc.attach_client(_PEER_A, "10.0.0.9", 62031))
 
 
+@pytest.mark.parametrize("blocked,client", [("10.0.0.9", "::ffff:10.0.0.9"), ("::ffff:10.0.0.9", "10.0.0.9")])
+def test_a_blocked_ipv4_stays_blocked_whichever_way_the_socket_names_it(blocked: str, client: str) -> None:
+    from adn_server.infrastructure.proxy import InMemoryProxyIpBlacklist
+
+    until = time.time() + 60
+    from_prbl = InMemoryProxyIpBlacklist()
+    from_prbl.block_until(blocked, until)
+    reloaded = InMemoryProxyIpBlacklist()
+    reloaded.merge_static_entries({blocked: until})
+    for blacklist in (from_prbl, reloaded, InMemoryProxyIpBlacklist({blocked: until})):
+        assert blacklist.is_blocked(client, time.time())
+        assert not blacklist.is_blocked("2001:db8::9", time.time())
+
+
 def test_attach_client_assigns_report_slot() -> None:
     svc = _service(max_peers=4)
     first = svc.attach_client(_PEER_A, "10.0.0.1", 62031)

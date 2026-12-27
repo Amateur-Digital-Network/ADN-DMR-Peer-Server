@@ -40,7 +40,7 @@ Si **`USE_SELFSERVICE: true`** pero falta **`mysqlclient`**, el arranque falla c
 | Clave | Rol |
 |-------|-----|
 | **LISTEN_PORT** | Puerto UDP al que se conectan los **hotspots** (el que configuran en el dispositivo). |
-| **LISTEN_IP** | Dirección de bind; vacío = todas las interfaces. |
+| **LISTEN_IP** | Dirección de bind; vacío = todas las interfaces IPv4, `"::"` = IPv4 e IPv6. |
 | **TARGET_SYSTEM** | Nombre del **MASTER** en **`SYSTEMS`** que recibe el HBP inyectado (debe existir y estar **ENABLED**). |
 | **TIMEOUT** | Timeout de sesión inactiva (segundos); las sesiones caducadas se eliminan en el MASTER. |
 | **DEBUG** | Log detallado de paquetes. |

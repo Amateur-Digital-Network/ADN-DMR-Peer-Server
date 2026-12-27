@@ -86,7 +86,7 @@ from ...application.routing.peer_downlink_index import (
 )
 from ...application.routing.sub_map_learning import system_learns_sub_map
 from ...application.server_voice import all_server_voice_ids
-from ...domain import bytes_3, bytes_4, int_id, slot_frame_type
+from ...domain import bytes_3, bytes_4, int_id, slot_frame_type, unmap_ipv4
 from ...domain.dmr import decode
 from ...domain.dmr.const import LC_OPT
 from ...domain.hbp_protocol import normalize_fixed_width_ascii, normalize_fixed_width_bytes
@@ -1840,7 +1840,7 @@ class HBPProtocol(DatagramProtocol):
                         "PINGS_RECEIVED": 0,
                         "LAST_PING": time.time(),
                         "SOCKADDR": _sockaddr,
-                        "IP": _sockaddr[0],
+                        "IP": unmap_ipv4(_sockaddr[0]),
                         "PORT": _sockaddr[1],
                         "SALT": randint(0, 0xFFFFFFFF),
                         "RADIO_ID": str(int_id(_peer_id)),

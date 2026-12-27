@@ -40,7 +40,7 @@ If **`USE_SELFSERVICE: true`** but **`mysqlclient`** is missing, startup fails w
 | Key | Role |
 |-----|------|
 | **LISTEN_PORT** | UDP port where **hotspots** connect (the address users configure on the hotspot). |
-| **LISTEN_IP** | Bind address; empty = all interfaces. |
+| **LISTEN_IP** | Bind address; empty = all IPv4 interfaces, `"::"` = IPv4 and IPv6. |
 | **TARGET_SYSTEM** | Name of the **`SYSTEMS`** **MASTER** entry that receives injected HBP (must exist and be **ENABLED**). |
 | **TIMEOUT** | Idle session timeout (seconds); expired sessions are torn down on the MASTER. |
 | **DEBUG** | Verbose packet logging. |

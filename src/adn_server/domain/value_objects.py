@@ -67,6 +67,14 @@ CallType = Literal["unit", "group"]
 """Unit (private) or group call."""
 
 
+def unmap_ipv4(host: str) -> str:
+    """``1.2.3.4`` for ``::ffff:1.2.3.4``, how a socket bound to ``::`` names an IPv4 client.
+
+    Only to compare, store or show it: that socket answers the mapped form alone.
+    """
+    return host[7:] if host.startswith("::ffff:") and "." in host else host
+
+
 def bytes_3(i: int) -> bytes:
     """Encode int as 3-byte big-endian (legacy bytes_3)."""
     return (int(i) & 0xFFFFFF).to_bytes(3, "big")
