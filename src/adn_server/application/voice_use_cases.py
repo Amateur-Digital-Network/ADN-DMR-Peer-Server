@@ -33,7 +33,7 @@ from typing import Any, Callable
 
 from ..domain import HBPF_SLT_VHEAD, HBPF_SLT_VTERM, bytes_3, bytes_4, int_id
 from .ports import VoiceProvider
-from .routing.helpers import slot_voice_held_by_other_stream
+from .routing.helpers import ON_DEMAND_REPLY_TG, slot_voice_held_by_other_stream
 from .server_voice import server_voice_rf_src_bytes
 
 logger = logging.getLogger(__name__)
@@ -41,6 +41,10 @@ logger = logging.getLogger(__name__)
 _FRAME_INTERVAL = 0.058
 # The TG/ID 4000 reply starts this long after the over ends, so the radio is back in receive.
 _TG4000_REPLY_DELAY = 1.0
+_ON_DEMAND_REPLY_DELAY = 1.0
+_ON_DEMAND_RETRY = 0.5
+# Outlasts a GROUP_HANGTIME of 15 s left by the over before the request.
+_ON_DEMAND_START_WITHIN = 16.0
 # At most this many statics are named in "linked to ..." (each TG is a few digits of speech).
 _MAX_LINKED_SPOKEN = 4
 
@@ -153,8 +157,14 @@ class VoiceUseCases:
         if slot and run.stream_id is not None and slot.get("TX_STREAM_ID") == run.stream_id:
             slot["TX_TYPE"] = HBPF_SLT_VTERM
 
-    def play_file_on_request(self, file_number: str, system: str) -> None:
-        """Play AMBE file on request (legacy playFileOnRequest). TG 9991-9999 triggers this."""
+    def play_file_on_request(
+        self, file_number: str, system: str, peer_id: bytes | None = None, slot: int = 2,
+    ) -> None:
+        """Play AMBE file on request (legacy playFileOnRequest). TG 9991-9999 triggers this.
+
+        Only the hotspot ``peer_id`` that asked hears it, on the slot it called from; without
+        one (a PEER system) it goes out on TS2 of the system.
+        """
         if not self._get_protocols or not self._call_from_reactor or not self._audio_path:
             return
         protocol = self._get_protocols().get(system)
@@ -167,15 +177,42 @@ class VoiceUseCases:
             logger.warning("(%s) AMBE file not found or empty: %s/ondemand/%s.ambe", system, lang, file_number)
             return
         logger.info("(%s) Playing on-demand AMBE file: %s (ID: %s)", system, file_number, file_number)
-        time.sleep(1)
         _say = [pairs]
         _source_id = self._server_source_id()
-        speech = self.pkt_gen(_source_id, bytes_3(9), bytes_4(9), 1, _say)
+        _dst_id = bytes_3(ON_DEMAND_REPLY_TG)
+        if peer_id is not None and self._call_later:
+            frames = list(self.pkt_gen(_source_id, _dst_id, bytes_4(9), 1 if slot == 2 else 0, _say))
+            self._call_from_reactor(
+                self._call_later, _ON_DEMAND_REPLY_DELAY, self._start_on_demand,
+                protocol, system, peer_id, slot, frames, file_number, time.time() + _ON_DEMAND_START_WITHIN,
+            )
+            return
+        time.sleep(1)
+        speech = self.pkt_gen(_source_id, _dst_id, bytes_4(9), 1, _say)
         time.sleep(1)
         if not protocol.STATUS.get(2):
             return
-        _pkt_count = self.play_on_slot(protocol, system, speech, _source_id, bytes_3(9))
+        _pkt_count = self.play_on_slot(protocol, system, speech, _source_id, _dst_id)
         logger.info("(%s) On-demand playback complete: %s (%d packets)", system, file_number, _pkt_count)
+
+    def _start_on_demand(
+        self, protocol: Any, system: str, peer_id: bytes, slot: int,
+        frames: list[bytes], file_number: str, give_up: float,
+    ) -> None:
+        """Reactor: first frame of the file, tried again while the caller's slot is busy or in hang time."""
+        what = f"on-demand {file_number}"
+        if protocol.send_prompt_to_peer(peer_id, frames[0]):
+            self._call_later(
+                _FRAME_INTERVAL, self._peer_prompt_step,
+                protocol, system, peer_id, slot, frames, 1, time.time(), _PromptRun(sent=1), what,
+            )
+        elif time.time() < give_up:
+            self._call_later(
+                _ON_DEMAND_RETRY, self._start_on_demand,
+                protocol, system, peer_id, slot, frames, file_number, give_up,
+            )
+        else:
+            logger.info("(%s) %s not played: peer %s busy on TS %s or gone", system, what, int_id(peer_id), slot)
 
     def _link_status_words(self, sys_cfg: dict[str, Any], linked: tuple[int, ...] = ()) -> list[Any] | None:
         """The link status in the system's language; None without audio.

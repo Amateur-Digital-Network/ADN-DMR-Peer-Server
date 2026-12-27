@@ -31,7 +31,7 @@ VOICE:
 Aplica a:
 
 - **ANNOUNCEMENTS** y **TTS_ANNOUNCEMENTS** programados (destino = el campo **`TG`** de cada ítem).
-- Clips **bajo demanda** disparados marcando **9991–9999** (la reproducción usa TG de destino **9** en **TS2**; sigues marcando **999x** para solicitar el fichero).
+- Clips **bajo demanda** disparados marcando **9991–9999** (sólo lo oye el hotspot que lo pidió, en **TG 9** y el slot desde el que llamó; sigues marcando **999x** para solicitar el fichero).
 - Líneas de voz de **desconectado / reflector** (igual: **TG 9** / **TS2**).
 
 Ver [TG 9 — carril de servicio local](special-numbers.md#tg-9-local-service-lane-prompts-and-bridge-plumbing) por qué se usa TG 9 y qué debe estar habilitado en el hotspot.
@@ -67,7 +67,7 @@ El plugin reproduce **un anuncio por TG a la vez**; los demás del mismo TG espe
 
 El plugin envía cada trama con `send_dmrd`, y el núcleo la inyecta como **PTT sintético de hotspot** en `PROXY.TARGET_SYSTEM` (el mismo MASTER que usa el proxy integrado). El enrutamiento reparte a hotspots puenteados y piernas OPENBRIDGE; los peers locales en ese MASTER siguen recibiendo tramas vía `send_system`. La voz enrutada puede igual tomar la pierna TX del slot (cada hotspot se queda con el stream que oye primero); solo una radio u otro stream de plugin en la pierna RX corta el anuncio. Una trama que el enrutado rechaza se reproduce igual a los hotspots del MASTER, con un WARNING por stream.
 
-Los avisos del núcleo (ident de voz, 999x a demanda, aviso de desconexión) ocupan el **TS2** mientras suenan; una radio u otro stream en el slot los corta. En un MASTER compartido el ident va a un hotspot a la vez, como la respuesta del TG 4000, y ocupa solo el slot de ese hotspot. El anuncio de otro servidor que llega por OpenBridge es voz normal de la malla y no recibe esa reserva.
+Los avisos del núcleo (ident de voz, aviso de desconexión) ocupan el **TS2** mientras suenan; una radio u otro stream en el slot los corta. En un MASTER compartido el ident va a un hotspot a la vez, como la respuesta del TG 4000 y los 999x a demanda, y ocupa solo el slot de ese hotspot. El anuncio de otro servidor que llega por OpenBridge es voz normal de la malla y no recibe esa reserva.
 
 ## Cola de emisión
 

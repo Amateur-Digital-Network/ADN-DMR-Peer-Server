@@ -354,6 +354,8 @@ def _peer_status_rx_hangtime_blocks(
         return False
     if int_id(incoming_tgid_b) == int_id(rx_tg):
         return False
+    if is_on_demand_service_dst(int_id(rx_tg)) and int_id(incoming_tgid_b) == ON_DEMAND_REPLY_TG:
+        return False
     return (pkt_time - rx_t) < hang
 
 
@@ -1333,6 +1335,10 @@ def is_special_tg(relay_table_key: str) -> bool:
         return 9990 <= int(relay_table_key) <= 9999
     except ValueError:
         return False
+
+
+# A private call to 9991-9999 is answered with a group call on this TG.
+ON_DEMAND_REPLY_TG = 9
 
 
 def is_on_demand_service_dst(dst_id: int) -> bool:

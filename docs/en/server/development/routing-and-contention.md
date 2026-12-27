@@ -141,9 +141,10 @@ share one `STATUS[slot]`, so each ingress stream is also tracked on its own
 after 5 s, gets its own END RX with its real duration, and its START is not
 repeated.
 
-**Server prompts:** voice ident, on-demand 999x and the disconnected prompt
+**Server prompts:** voice ident and the disconnected prompt
 hold **TS2** of their MASTER while they play (a radio or another stream on
-the slot stops them). Only this server's own voice re-applies the MASTER
+the slot stops them). On-demand 999x goes to the hotspot that asked and holds
+only its slot; its TG 9 reply skips the `GROUP_HANGTIME` left by the request. Only this server's own voice re-applies the MASTER
 slot hold; another server's announcement arriving over OpenBridge is
 ordinary mesh voice (`TX_FROM_MESH`) and goes through the per-hotspot checks.
 

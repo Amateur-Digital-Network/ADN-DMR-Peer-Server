@@ -52,7 +52,7 @@ def test_a_private_call_to_9993_plays_file_9993_when_it_ends() -> None:
         DeterministicScenario.voice_burst_spec(b, seq=1, dtype_vseq=1),
         DeterministicScenario.voice_term_spec(b, seq=2),
     ])
-    assert requests == [("9993", "MASTER-A")]
+    assert requests == [("9993", "MASTER-A", _PEER, 2)]
 
 
 def test_a_lone_terminator_requests_nothing() -> None:

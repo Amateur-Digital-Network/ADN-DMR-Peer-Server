@@ -239,7 +239,7 @@ class HBPProtocol(DatagramProtocol):
         router: Any = None,
         dmrd_received: Callable[..., None] | None = None,
         get_user_password_callback: Callable[[int], bytes | None] | None = None,
-        on_play_file_request: Callable[[str, str], None] | None = None,
+        on_play_file_request: Callable[..., None] | None = None,
         on_tg4000_voice: Callable[..., None] | None = None,
         on_handle_recording: Callable[..., None] | None = None,
         on_in_band_signalling: Callable[[str, int, bytes, float], None] | None = None,
@@ -1793,7 +1793,7 @@ class HBPProtocol(DatagramProtocol):
                     and 9991 <= _int_dst_id <= 9999
                     and self._on_play_file_request
                 ):
-                    reactor.callInThread(self._on_play_file_request, str(_int_dst_id), self._system)
+                    reactor.callInThread(self._on_play_file_request, str(_int_dst_id), self._system, _peer_id, _slot)
                 if (
                     _accepted
                     and _call_type in ("group", "vcsbk")
@@ -2642,7 +2642,7 @@ def HBPProtocolFactory(
     router: Any = None,
     dmrd_received: Callable[..., None] | None = None,
     get_user_password_callback: Callable[[int], bytes | None] | None = None,
-    on_play_file_request: Callable[[str, str], None] | None = None,
+    on_play_file_request: Callable[..., None] | None = None,
     on_tg4000_voice: Callable[..., None] | None = None,
     on_handle_recording: Callable[..., None] | None = None,
     on_in_band_signalling: Callable[[str, int, bytes, float], None] | None = None,
