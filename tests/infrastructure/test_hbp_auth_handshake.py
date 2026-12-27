@@ -104,6 +104,14 @@ def test_hbp_auth_handshake_rptl_rptk_rptc() -> None:
     assert hbp._peers[_PEER]["CONNECTION"] == "YES"
 
 
+def test_an_ipv4_hotspot_on_an_ipv6_socket_is_reported_plainly_and_answered_where_it_is() -> None:
+    hbp, transport = _master_protocol()
+    addr = ("::ffff:203.0.113.7", 62031)
+    hbp.datagramReceived(RPTL + _PEER, addr)
+    assert hbp._peers[_PEER]["IP"] == "203.0.113.7"
+    assert transport.sent[0][1] == addr
+
+
 def test_hbp_auth_wrong_password_mstnak() -> None:
     hbp, transport = _master_protocol()
     hbp.datagramReceived(RPTL + _PEER, _CLIENT_ADDR)

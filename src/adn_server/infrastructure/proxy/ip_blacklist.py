@@ -23,19 +23,23 @@
 from __future__ import annotations
 
 from adn_server.application.ports import ProxyIpBlacklist
+from adn_server.domain import unmap_ipv4
 
 
 class InMemoryProxyIpBlacklist(ProxyIpBlacklist):
     def __init__(self, initial: dict[str, float] | None = None) -> None:
-        self._entries: dict[str, float] = dict(initial or {})
+        self._entries: dict[str, float] = {}
+        self.merge_static_entries(initial or {})
 
     def block_until(self, host: str, expire_at: float) -> None:
-        self._entries[host] = expire_at
+        self._entries[unmap_ipv4(host)] = expire_at
 
     def is_blocked(self, host: str, now: float) -> bool:
-        expire = self._entries.get(host)
+        if not self._entries:  # asked for every datagram
+            return False
+        expire = self._entries.get(unmap_ipv4(host))
         return expire is not None and now < expire
 
     def merge_static_entries(self, entries: dict[str, float]) -> None:
         """Apply config IP_BLACK_LIST entries (runtime PRBL blocks are kept)."""
-        self._entries.update(entries)
+        self._entries.update((unmap_ipv4(host), expire_at) for host, expire_at in entries.items())

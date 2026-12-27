@@ -90,7 +90,7 @@ ALIASES:
 # Integrated hotspot proxy (always enabled). Hotspots use PROXY.LISTEN_PORT only.
 PROXY:
   LISTEN_PORT: 62031
-  LISTEN_IP: ""
+  LISTEN_IP: ""   # empty: IPv4 only; "::" for IPv4 and IPv6
   TARGET_SYSTEM: SYSTEM
   TIMEOUT: 30
   DEBUG: false

@@ -46,7 +46,7 @@ from .subscription import (
     SubscriptionState,
     SystemId,
 )
-from .value_objects import ID_MAX, ID_MIN, PEER_MAX, CallType, DmrId, Slot, TgId, bytes_3, bytes_4, int_id
+from .value_objects import ID_MAX, ID_MIN, PEER_MAX, CallType, DmrId, Slot, TgId, bytes_3, bytes_4, int_id, unmap_ipv4
 from .voice_routing import ForwardLeg, VoiceIngress
 
 __all__ = [
@@ -90,4 +90,5 @@ __all__ = [
     "STREAM_TO",
     "SLOT_TYPE_VOICE",
     "slot_frame_type",
+    "unmap_ipv4",
 ]

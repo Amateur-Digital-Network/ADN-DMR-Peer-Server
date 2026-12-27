@@ -56,6 +56,7 @@ class _RecordingSender:
 class _FakeStore(ProxySelfServiceStore):
     def __init__(self) -> None:
         self.actions: list[tuple[str, bytes]] = []
+        self.hosts: list[str] = []
         self.options_by_peer: dict[bytes, str] = {}
         self.pending_modified: list[tuple[bytes, str]] = []
         self.reconcile_calls: list[list[bytes]] = []
@@ -74,6 +75,7 @@ class _FakeStore(ProxySelfServiceStore):
         mode: str,
     ) -> None:
         self.actions.append(("ins_conf", peer_id_bytes))
+        self.hosts.append(host)
 
     def updt_tbl(
         self,
@@ -175,6 +177,16 @@ def test_rptc_fallback_fetches_db_options() -> None:
     assert peer in bridge._mysql_option_peers
     assert sink.injected
     assert sink.injected[0][0] == RPTO + peer + b"TS2=730444;SINGLE=1;"
+
+
+def test_the_stored_host_is_the_plain_address_of_an_ipv4_hotspot() -> None:
+    """Self-service login by IP compares it with the browser's address."""
+    bridge, _sink, store, _sender = _bridge()
+    peer = bytes_4(7300444)
+    packet = RPTC + peer + b"CE1ILI  " + b"\x00" * 85 + b"4"
+    bridge.before_inject(packet, ("::ffff:192.168.1.10", 62031), peer)
+    bridge.before_inject(packet, ("2001:db8::10", 62031), peer)
+    assert store.hosts == ["192.168.1.10", "2001:db8::10"]
 
 
 def test_rpto_cancels_rptc_fallback() -> None:

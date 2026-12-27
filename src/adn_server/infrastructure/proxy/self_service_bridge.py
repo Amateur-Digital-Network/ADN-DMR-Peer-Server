@@ -40,7 +40,7 @@ from adn_server.application.ports import (
 from adn_server.application.proxy import ProxyUseCases
 from adn_server.domain.hbp_protocol import normalize_fixed_width_ascii, normalize_fixed_width_bytes
 from adn_server.domain.proxy import ClientEndpoint
-from adn_server.domain.value_objects import int_id
+from adn_server.domain.value_objects import int_id, unmap_ipv4
 from adn_server.infrastructure.hbp_constants import RPTACK, RPTC, RPTCL, RPTO
 from adn_server.infrastructure.options_redaction import redact_pass_in_options
 from adn_server.infrastructure.twisted_adapters.looping import start_loop
@@ -150,7 +150,7 @@ class ProxySelfServiceBridge:
             return
         mode = data[97:98].decode("utf-8", errors="replace") if len(data) >= 98 else "4"
         callsign = normalize_fixed_width_ascii(data[8:16])
-        self._store.ins_conf(int_id(peer_id), peer_id, callsign, host, mode)
+        self._store.ins_conf(int_id(peer_id), peer_id, callsign, unmap_ipv4(host), mode)
         if peer_id in self._mysql_option_peers:
             self._fetch_options_now(peer_id)
             return
