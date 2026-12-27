@@ -31,7 +31,7 @@ VOICE:
 Applies to:
 
 - Scheduled **ANNOUNCEMENTS** and **TTS_ANNOUNCEMENTS** (destination = the **`TG`** field in each item).
-- **On-demand** clips triggered by dialling **9991–9999** (playback uses destination **TG 9** on **TS2**; you still key **999x** to request the file).
+- **On-demand** clips triggered by dialling **9991–9999** (only the hotspot that asked hears it, on **TG 9** and the slot it called from; you still key **999x** to request the file).
 - **Disconnected / reflector** voice lines (same: **TG 9** / **TS2**).
 
 See [TG 9 — local service lane](special-numbers.md#tg-9-local-service-lane-prompts-and-bridge-plumbing) for why TG 9 is used and what must be enabled on the hotspot.
@@ -66,7 +66,7 @@ The plugin plays **one announcement per TG at a time**; others for the same TG w
 
 The plugin sends each frame through `send_dmrd`, which the core injects as a **synthetic hotspot PTT** on `PROXY.TARGET_SYSTEM` (the same MASTER used by the integrated proxy). Routing fans out to bridged hotspots and OPENBRIDGE legs; local peers on that MASTER still receive frames via `send_system`. Routed voice may still take the slot's TX leg (each hotspot keeps the stream it hears first); only a radio or another plugin stream on the RX leg stops the announcement. A frame routing refuses is still played to the MASTER's hotspots, with one WARNING per stream.
 
-Server prompts from the core (voice ident, on-demand 999x, the disconnected prompt) hold **TS2** while they play; a radio or another stream on the slot stops them. On a shared MASTER the voice ident goes to one hotspot at a time, like the TG 4000 reply, and holds only that hotspot's slot. An announcement from another server arriving over OpenBridge is ordinary mesh voice and does not get this hold.
+Server prompts from the core (voice ident, the disconnected prompt) hold **TS2** while they play; a radio or another stream on the slot stops them. On a shared MASTER the voice ident goes to one hotspot at a time, like the TG 4000 reply and on-demand 999x, and holds only that hotspot's slot. An announcement from another server arriving over OpenBridge is ordinary mesh voice and does not get this hold.
 
 ## Broadcast queue
 

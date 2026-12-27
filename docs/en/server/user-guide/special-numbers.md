@@ -32,7 +32,7 @@ For **on-demand** playback (after you key **9991–9999**) and for **disconnecte
 
 - **DMR ID** = item `DMR_ID` or `VOICE.DMR_ID` (default **1000001**)
 - **Destination TG 9**
-- **Timeslot 2** (the code drives the **TS2** slot for that hotspot)
+- **Timeslot 2**; **on-demand** playback uses the slot the request was keyed on
 
 That follows a common **HomeBrew / conference** convention: keep short **local service** audio on **TG 9 / TS2** so it stays separate from normal QSO traffic on your main TG (often on TS1). Hotspots must pass **TS2** and be on a configuration where **TG 9** is not blocked, or those prompts will not be heard.
 
@@ -101,6 +101,7 @@ Operationally: if users report “bridges drop too easily” after OPTIONS updat
 
 - Triggers **`playFileOnRequest`**-style handling: maps the last digits to a file name under the configured audio tree.
 - Trigger path is **private VTERM** for destination **9991–9999**, then async playback generation.
+- On a **MASTER**, only the hotspot that asked hears it. It starts 1 s after the over ends, or as soon as the slot is free (up to 16 s); keying up stops it.
 - Works from **MASTER** and **PEER** paths.
 
 The **audio** is sent with the **configured source ID** and **destination TG 9** in the generated stream. File layout: [Voice, announcements, and TTS](voice-and-tts.md).
@@ -133,7 +134,7 @@ Many small IDs (0–5, 9, etc.) and the **999x service** range are excluded from
 | **5000** (destination) | No auto user-activated bridge if missing from `BRIDGES` |
 | **4000** (group) | Deactivate dynamic bridges; voice status reply on TG 4000 (`TG4000_VOICE`, default `true`) |
 | **4000** (unit) | Disconnect dynamics; not routed as PC; voice status reply from ID 4000 (`TG4000_VOICE`) |
-| **9991–9999** | On-demand / information audio (trigger TG); playback uses `VOICE.DMR_ID` → TG **9** (TS2) |
+| **9991–9999** | On-demand / information audio (trigger TG); playback uses `VOICE.DMR_ID` → TG **9** (slot of the request) |
 | **9** | Service/prompt lane (short server audio); reserved for auto-bridges; internal **TGID** on TS2 legs |
 | **9990** (group) | Echo bridge TG (with ECHO system) |
 | **9990** (unit) | [Private echo](echo.md#private-echo), answered by the `echo` plugin |

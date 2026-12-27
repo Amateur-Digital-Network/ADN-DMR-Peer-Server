@@ -32,7 +32,7 @@ Para reproducción **bajo demanda** (tras marcar **9991–9999**) y para líneas
 
 - **DMR ID** = `DMR_ID` del ítem o `VOICE.DMR_ID` (predeterminado **1000001**)
 - **TG de destino 9**
-- **Timeslot 2** (el código usa el slot **TS2** para ese hotspot)
+- **Timeslot 2**; la reproducción **bajo demanda** usa el slot en que se hizo la petición
 
 Sigue una convención habitual **HomeBrew / conferencia**: mantener el audio **local de servicio** corto en **TG 9 / TS2** para separarlo del tráfico QSO normal en tu TG principal (a menudo TS1). Los hotspots deben pasar **TS2** y estar en una configuración donde **TG 9** no esté bloqueado, o esos mensajes no se oirán.
 
@@ -101,6 +101,7 @@ A nivel operativo: si usuarios reportan «bridges que se caen demasiado fácil»
 
 - Dispara manejo tipo **`playFileOnRequest`**: mapea los últimos dígitos al nombre de fichero bajo el árbol de audio configurado.
 - La ruta de disparo es **private VTERM** para destino **9991–9999**, seguida de generación/reproducción asíncrona.
+- En un **MASTER**, sólo lo oye el hotspot que lo pidió. Empieza 1 s después de soltar el PTT, o en cuanto el slot queda libre (hasta 16 s); transmitir lo corta.
 - Funciona desde rutas **MASTER** y **PEER**.
 
 El **audio** se envía con el **ID de fuente configurado** y **TG de destino 9** en el flujo generado. Estructura de ficheros: [Voz, anuncios y TTS](voice-and-tts.md).
@@ -133,7 +134,7 @@ Muchos IDs pequeños (0–5, 9, etc.) y el rango de **servicio 999x** quedan exc
 | **5000** (destino) | Sin bridge UA automático si falta en `BRIDGES` |
 | **4000** (grupo) | Desactivar bridges dinámicos; respuesta de estado por voz en el TG 4000 (`TG4000_VOICE`, por defecto `true`) |
 | **4000** (unitaria) | Desconectar dinámicos; no enrutada como PC; respuesta de estado por voz desde el ID 4000 (`TG4000_VOICE`) |
-| **9991–9999** | Audio informativo / bajo demanda (TG de disparo); reproducción usa `VOICE.DMR_ID` → TG **9** (TS2) |
+| **9991–9999** | Audio informativo / bajo demanda (TG de disparo); reproducción usa `VOICE.DMR_ID` → TG **9** (slot de la petición) |
 | **9** | Carril de servicio/mensajes (audio corto del servidor); reservada para auto-bridges; **TGID** interno en patas TS2 |
 | **9990** (grupo) | TG de bridge de eco (con sistema ECHO) |
 | **9990** (unitaria) | [Eco privado](echo.md#eco-privado), atendido por el plugin `echo` |

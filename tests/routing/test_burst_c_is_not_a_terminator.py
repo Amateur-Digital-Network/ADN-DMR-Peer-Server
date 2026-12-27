@@ -94,7 +94,7 @@ def test_master_answers_an_on_demand_request_whose_last_burst_was_c(monkeypatch:
     for spec in _specs(0x0C0C0001, dst_id=9991, call_type="unit"):
         stack.hbp._master_datagram_received(spec.data(), _ADDR)
 
-    in_thread.assert_called_once_with(stack.hbp._on_play_file_request, "9991", stack.system_name)
+    in_thread.assert_called_once_with(stack.hbp._on_play_file_request, "9991", stack.system_name, _PEER, 2)
 
 
 def test_peer_runs_in_band_signalling_on_the_terminator_after_burst_c() -> None:

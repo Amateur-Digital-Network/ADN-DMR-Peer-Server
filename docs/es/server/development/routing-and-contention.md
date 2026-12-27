@@ -142,9 +142,11 @@ entrada se sigue por separado (`RX_STREAMS`: peer, origen, TG, inicio, último
 frame). Cada uno vence por su cuenta a los 5 s, recibe su propio END RX con su
 duración real y su START no se repite.
 
-**Avisos del servidor:** el ident de voz, los 999x a demanda y el aviso de
+**Avisos del servidor:** el ident de voz y el aviso de
 desconexión ocupan el **TS2** de su MASTER mientras suenan (una radio u otro
-stream en el slot los corta). Solo la voz propia de este servidor vuelve a
+stream en el slot los corta). Los 999x a demanda van al hotspot que los pidió y
+ocupan solo su slot; su respuesta en TG 9 omite el `GROUP_HANGTIME` que deja la
+petición. Solo la voz propia de este servidor vuelve a
 aplicar la reserva del slot del MASTER; el anuncio de otro servidor que llega
 por OpenBridge es voz normal de la malla (`TX_FROM_MESH`) y pasa por los
 controles por hotspot.
