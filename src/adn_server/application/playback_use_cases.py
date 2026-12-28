@@ -31,7 +31,7 @@ from random import randint
 from time import time
 from typing import Any
 
-from ..domain import HBPF_DATA_SYNC, HBPF_SLT_VHEAD, HBPF_SLT_VTERM, HBPF_VOICE, bytes_4, int_id
+from ..domain import HBPF_DATA_SYNC, HBPF_SLT_VHEAD, HBPF_SLT_VTERM, bytes_4, int_id
 
 logger = logging.getLogger(__name__)
 
@@ -395,20 +395,18 @@ class PlaybackUseCases:
         self._playback_index = 0
         self._send_next_packet(proto)
 
-    def _packet_is_voice_burst(self, data: bytes) -> bool:
-        if len(data) < 16:
-            return False
-        bits = data[15]
-        frame_type = (bits & 0x30) >> 4
-        vseq = bits & 0xF
-        return frame_type == HBPF_VOICE or (frame_type != HBPF_DATA_SYNC and vseq in (1, 2, 3, 4))
-
     def _prepare_playback_packets(self, recorded: list[bytes]) -> list[bytes]:
-        """Rewrite stream ID, drop mid-call VHEADs; preserve seq; new stream segment on seq wrap."""
+        """Rewrite stream ID, drop mid-call VHEADs; one stream, seq renumbered from the first packet.
+
+        The playback is one stream whose sequence counts on by one
+        per packet sent, wrapping 255 -> 0 like any long over. MASTER packet control compares
+        sequences modulo 256 (``routing.helpers.seq_advance``), so a wrap needs no new stream;
+        the extra stream ended the first call without a terminator (a blip on the repeater,
+        an RX stream time-out) and left the dropped VHEADs as a sequence gap counted as loss.
+        """
         out: list[bytes] = []
-        vhead_template: bytes | None = None
-        segment_sid = self._playback_stream_id
-        last_voice_seq: int | None = None
+        sid = self._playback_stream_id
+        seq: int | None = None
 
         for i, pkt in enumerate(recorded):
             if len(pkt) < 20:
@@ -419,28 +417,8 @@ class PlaybackUseCases:
                     self._system,
                 )
                 continue
-            if self._packet_is_vhead(pkt) and vhead_template is None:
-                vhead_template = pkt
-
-            if self._packet_is_voice_burst(pkt) and last_voice_seq is not None:
-                curr_seq = pkt[4]
-                if curr_seq < last_voice_seq and last_voice_seq >= 200:
-                    segment_sid = bytes_4(randint(0x00, 0xFFFFFFFF))
-                    logger.info(
-                        "(%s) Playback seq wrap (%s -> %s); new stream %s at recorded index %d",
-                        self._system,
-                        last_voice_seq,
-                        curr_seq,
-                        int_id(segment_sid),
-                        i,
-                    )
-                    if vhead_template is not None:
-                        vhead = bytearray(vhead_template[:16] + segment_sid + vhead_template[20:])
-                        out.append(bytes(vhead))
-
-            out.append(pkt[:16] + segment_sid + pkt[20:])
-            if self._packet_is_voice_burst(pkt):
-                last_voice_seq = pkt[4]
+            seq = pkt[4] if seq is None else (seq + 1) & 0xFF
+            out.append(pkt[:4] + bytes([seq]) + pkt[5:16] + sid + pkt[20:])
 
         return out
 
