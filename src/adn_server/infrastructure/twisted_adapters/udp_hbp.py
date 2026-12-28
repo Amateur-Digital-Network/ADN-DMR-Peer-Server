@@ -997,6 +997,9 @@ class HBPProtocol(DatagramProtocol):
                 self._log_downlink_drop_once(_peer, route_pkt, peer)
                 return
             _packet = b"".join([route_pkt[:11], _peer, route_pkt[15:]])
+            if len(_packet) in (53, 54):
+                # No BER/RSSI octets from the source client: send zeros, as routed group voice does.
+                _packet = _packet.ljust(55, b"\x00")
             ctx = self._downlink_ctx()
             if isinstance(peer, dict):
                 # Pass the packet's own (already-decided) slot explicitly --
@@ -1655,9 +1658,6 @@ class HBPProtocol(DatagramProtocol):
                         )
                         _repeat_tail = b"".join([_data[15:20], _dmrpkt_out, _data[53:]])
                     _repeat_pkt = b"".join([_data[:11], _peer_id, _repeat_tail])
-                    if len(_repeat_pkt) in (53, 54):
-                        # No BER/RSSI octets from this client: send zeros, as routed voice does.
-                        _repeat_pkt = _repeat_pkt.ljust(55, b"\x00")
                     if _call_type == "unit":
                         _pvt_targets = self._pvt_repeat_targets(_dst_id)
                         # Unit data (CSBK / data header / data blocks: GPS, ARS, SMS) to an ID never

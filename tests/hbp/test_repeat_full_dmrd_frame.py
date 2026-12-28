@@ -18,15 +18,16 @@
 #   Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301  USA
 ###############################################################################
 
-"""MASTER REPEAT sends 55-byte DMRD voice frames, also for a client that sends 53."""
+"""A MASTER sends its peers 55-byte DMRD frames, also when the source client sends 53."""
 
 from __future__ import annotations
 
-from tests.harness.deterministic import PacketSpec
-from tests.support.hbp_repeat_stack import build_hbp_repeat_stack
+from tests.harness.deterministic import DeterministicScenario, PacketSpec, minimal_config
+from tests.support.hbp_repeat_stack import RecordingTransport, build_hbp_repeat_stack
 
-from adn_server.domain import bytes_4
+from adn_server.domain import bytes_3, bytes_4
 from adn_server.domain.hbp_protocol import HBPF_DATA_SYNC, HBPF_SLT_VHEAD, HBPF_SLT_VTERM, HBPF_VOICE
+from adn_server.infrastructure.twisted_adapters.udp_hbp import HBPProtocol
 
 SYS = "MASTER-A"
 REPEATER, HOTSPOT = 310001, 3100002
@@ -102,3 +103,32 @@ def test_truncated_frames_are_not_padded_into_valid_voice():
     for f in _call(TG, 2, 0xD0001, length=40):
         stack.inject(f, HOTSPOT_ADDR)
     assert all(len(sent) != 55 for sent in stack.transport.for_addr(REPEATER_ADDR))
+
+
+def test_53_byte_private_call_to_another_master_is_sent_as_55_byte_frames():
+    # The called ID was last heard on a hotspot of MASTER-B: routing hands the frame as it
+    # arrived to that MASTER's send_peer, without passing through REPEAT.
+    called, called_peer, called_addr = 7304011, bytes_4(730401101), ("192.0.2.30", 62002)
+    scenario = DeterministicScenario(config=minimal_config(("MASTER-A", "MASTER-B")))
+    scenario.config["_SUB_MAP"] = {bytes_3(called): ("MASTER-B", 2, scenario.clock.time(), called_peer)}
+    target = HBPProtocol("MASTER-B", scenario.config, router=None)
+    target.transport = RecordingTransport()
+    target._peers[called_peer] = {"CONNECTION": "YES", "SOCKADDR": called_addr, "CALLSIGN": b"N0CALL  "}
+    target._mark_downlink_index_dirty()
+    scenario.protocols["MASTER-B"] = target
+
+    base = dict(rf_src=7300392, dst_id=called, slot=2, call_type="unit", stream_id=0xE0001, payload=bytes(range(33)), ber=b"", rssi=b"")
+    frames = [PacketSpec(frame_type=HBPF_DATA_SYNC, dtype_vseq=HBPF_SLT_VHEAD, **base)]
+    frames += [PacketSpec(frame_type=HBPF_VOICE, dtype_vseq=i, seq=i + 1, **base) for i in range(6)]
+    frames.append(PacketSpec(frame_type=HBPF_DATA_SYNC, dtype_vseq=HBPF_SLT_VTERM, seq=7, **base))
+    assert all(len(f.data()) == 53 for f in frames)
+    for f in frames:
+        scenario.inject_hbp("MASTER-A", f)
+        scenario.clock.advance(0.06)
+
+    out = target.transport.for_addr(called_addr)
+    assert len(out) == len(frames)
+    for sent, f in zip(out, frames):
+        assert len(sent) == 55
+        assert sent[53:55] == b"\x00\x00"
+        assert sent[:11] == f.data()[:11] and sent[15:53] == f.data()[15:53]
