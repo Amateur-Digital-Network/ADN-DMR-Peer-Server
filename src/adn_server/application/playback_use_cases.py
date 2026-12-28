@@ -42,6 +42,9 @@ _PACKET_INTERVAL_S = 0.06
 _RECORD_IDLE_S = 5.0
 # HBP ingress source timeout (bridge_master.py / routing_use_cases dmrd_received ~2183).
 _SOURCE_MAX_S = 180.0
+# The playback is one stream, held to the same limit, and its timer chain runs a little late.
+# Stop recording earlier so the whole playback fits, terminator included.
+_RECORD_MAX_S = _SOURCE_MAX_S - 5.0
 
 
 class PlaybackUseCases:
@@ -326,13 +329,13 @@ class PlaybackUseCases:
 
     def _recording_exceeded_max(self, pkt_time: float) -> bool:
         rx_start = self.STATUS.get("RX_START", 0.0)
-        return bool(rx_start) and (pkt_time - rx_start) >= _SOURCE_MAX_S
+        return bool(rx_start) and (pkt_time - rx_start) >= _RECORD_MAX_S
 
     def _schedule_record_max(self, proto: Any) -> None:
         self._cancel_record_max()
         if not self._recording_active:
             return
-        self._max_call = self._call_later(_SOURCE_MAX_S, self._on_record_max_duration, proto)
+        self._max_call = self._call_later(_RECORD_MAX_S, self._on_record_max_duration, proto)
 
     def _cancel_record_max(self) -> None:
         if self._max_call is not None and self._max_call.active():
@@ -345,8 +348,8 @@ class PlaybackUseCases:
             return
         call_duration = time() - self.STATUS.get("RX_START", time())
         logger.info(
-            "(%s) *END   RECORDING* source timeout %.0fs (HBP max, no VTERM) stream %s",
-            self._system, _SOURCE_MAX_S, int_id(self._record_stream),
+            "(%s) *END   RECORDING* max length %.0fs (no VTERM) stream %s",
+            self._system, _RECORD_MAX_S, int_id(self._record_stream),
         )
         self._commit_recording(proto, call_duration)
 

@@ -30,7 +30,7 @@ from tests.harness.playback_helpers import FakePlaybackProtocol, make_capture_ca
 from adn_server.application.playback_use_cases import (
     _PACKET_INTERVAL_S,
     PLAYBACK_DELAY_S,
-    _SOURCE_MAX_S,
+    _RECORD_MAX_S,
     PlaybackUseCases,
 )
 from adn_server.domain import bytes_3, bytes_4
@@ -101,7 +101,7 @@ def test_max_duration_commits_recording_when_no_vterm() -> None:
         "dst_id": bytes_3(base.dst_id),
     }
 
-    with patch("adn_server.application.playback_use_cases.time", return_value=100.0 + _SOURCE_MAX_S):
+    with patch("adn_server.application.playback_use_cases.time", return_value=100.0 + _RECORD_MAX_S):
         pb._on_record_max_duration(proto)
 
     assert not pb._recording_active

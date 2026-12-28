@@ -57,7 +57,7 @@ def _long_voice_recording(
 
 
 @pytest.mark.behavior
-def test_prepare_playback_preserves_source_seq_past_255_packets() -> None:
+def test_prepare_playback_renumbers_seq_past_255_packets() -> None:
     """Regression: long QSO keeps one stream; seq counts on and wraps 255 -> 0."""
     pb = PlaybackUseCases("ECHO", call_later=noop_call_later)
     base = PacketSpec(dst_id=9990, stream_id=0x55555555, slot=2)
@@ -73,8 +73,8 @@ def test_prepare_playback_preserves_source_seq_past_255_packets() -> None:
 
 
 @pytest.mark.behavior
-def test_start_playback_sends_preserved_seq_over_30s_recording() -> None:
-    """End-to-end: ~500 bursts @ 60ms ≈ 30s; replay seq on wire must match recording."""
+def test_start_playback_sends_contiguous_seq_over_30s_recording() -> None:
+    """End-to-end: ~500 bursts @ 60ms ≈ 30s; replay seq on wire counts on by one."""
     proto = FakePlaybackProtocol()
     call_later, scheduled = make_capture_call_later()
     pb = PlaybackUseCases("ECHO", call_later=call_later, get_protocol=lambda: proto)
@@ -95,6 +95,7 @@ def test_start_playback_sends_preserved_seq_over_30s_recording() -> None:
         fn(*args)
 
     assert len(proto.sent) == len(out)
+    assert [p[4] for p in proto.sent] == [(recorded[0][4] + i) & 0xFF for i in range(len(out))]
 
 
 def test_recording_rekey_does_not_store_second_vhead() -> None:

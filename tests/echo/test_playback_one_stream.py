@@ -22,12 +22,20 @@
 
 from __future__ import annotations
 
-from tests.harness.deterministic import DeterministicScenario, PacketSpec
-from tests.harness.playback_helpers import noop_call_later
+from dataclasses import replace
+
+from tests.harness.deterministic import (
+    DeterministicScenario,
+    PacketSpec,
+    active_routing_table,
+    minimal_config,
+    parse_dmr_fields,
+)
+from tests.harness.playback_helpers import FakePlaybackProtocol, make_capture_call_later, noop_call_later, send_playback
 
 from adn_server.application.playback_use_cases import PlaybackUseCases
 from adn_server.application.routing.helpers import seq_advance
-from adn_server.domain import bytes_4
+from adn_server.domain import bytes_4, int_id
 
 _SID = bytes_4(0x77777777)
 _INTERVAL = 0.06
@@ -124,3 +132,40 @@ def test_payload_and_header_fields_other_than_seq_and_stream_are_untouched() -> 
 
     for rec, pb in zip(recorded, out):
         assert pb[:4] == rec[:4] and pb[5:16] == rec[5:16] and pb[20:] == rec[20:]
+
+
+def test_longest_recording_plays_back_within_the_source_limit() -> None:
+    """MASTER packet control drops a stream older than 180 s, so the longest echo must end before that."""
+    proto = FakePlaybackProtocol()
+    call_later, scheduled = make_capture_call_later()
+    pb = PlaybackUseCases("ECHO", call_later=call_later, get_protocol=lambda: proto)
+    base = PacketSpec(dst_id=9990, stream_id=0x12345678, slot=2)
+    t0 = 1000.0
+    send_playback(pb, "ECHO", DeterministicScenario.voice_head_spec(base), ingress_pkt_time=t0)
+    n = 0
+    while not pb._playback_busy:  # a source that never stops
+        n += 1
+        spec = DeterministicScenario.voice_burst_spec(base, seq=n & 0xFF, dtype_vseq=(n - 1) % 4 + 1)
+        spec = replace(spec, payload=n.to_bytes(33, "big"))  # no two bursts alike, as on the air
+        send_playback(pb, "ECHO", spec, ingress_pkt_time=t0 + n * _INTERVAL)
+        assert n * _INTERVAL <= 180.0
+    recorded = next(args[1] for _delay, fn, args in scheduled if fn == pb._start_playback)
+    pb._playback_stream_id = _SID
+    out = pb._prepare_playback_packets(recorded)
+
+    scenario = DeterministicScenario(
+        config=minimal_config(("ECHO", "MASTER-B")),
+        routing_table=active_routing_table(9990, (("ECHO", 2), ("MASTER-B", 2)), timeout_minutes=10),
+    )
+    for pkt in out:
+        f = parse_dmr_fields(pkt)
+        scenario.inject_hbp("ECHO", PacketSpec(
+            peer_id=int_id(f["peer_id"]), rf_src=int_id(f["rf_src"]), dst_id=int_id(f["dst_id"]),
+            slot=f["slot"], stream_id=int_id(f["stream_id"]),
+            seq=f["seq"], frame_type=f["frame_type"], dtype_vseq=f["dtype_vseq"], payload=f["dmr_payload"],
+        ))
+        scenario.clock.advance(_INTERVAL + 0.0005)  # every timer half a millisecond late
+
+    forwarded = scenario.capture.for_system("MASTER-B")
+    assert len(forwarded) == len(out)
+    assert forwarded[-1].fields["dtype_vseq"] == 2 and forwarded[-1].fields["frame_type"] == 2  # VTERM
