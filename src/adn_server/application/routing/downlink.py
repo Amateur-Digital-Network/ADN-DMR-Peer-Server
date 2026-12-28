@@ -222,8 +222,15 @@ def peer_slot_block_reason(
             )
             slot_st = ctx.status.get(int(listen_slot), {})
             per_slot = ctx.peer_voice_slots.get(pk, {})
-            for row in per_slot.values():
+            # A duplex repeater's timeslots are independent: only this call's own slot counts.
+            own_slots = None if peer_is_simplex(peer) else {
+                int(listen_slot),
+                *peer_hangtime_voice_slots(peer, wire_slot, int_id(dst_id), ctx.sys_cfg, peer_id=peer_id),
+            }
+            for row_slot, row in per_slot.items():
                 if not isinstance(row, dict):
+                    continue
+                if own_slots is not None and int(row_slot) not in own_slots:
                     continue
                 active_stream = row.get("stream_id")
                 if stream_id and active_stream and active_stream != stream_id:
