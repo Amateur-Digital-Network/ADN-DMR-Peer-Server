@@ -134,7 +134,7 @@ Cómo las trata el servidor:
 | OpenBridge / `DATA-GATEWAY` | Sin reparto: las tramas del plugin se quedan en este servidor |
 | Eventos | Llegan a los plugins con `is_synthetic=True`, para que un plugin ignore sus propias tramas |
 
-La voz de grupo se enruta **como un anuncio programado** (PTT sintético en el mismo MASTER): por los puentes del TG, OpenBridge incluidos, y a los hotspots de ese MASTER. La voz enrutada puede igual tomar la pierna TX del slot (cada hotspot se queda con el stream que oye primero); solo una radio u otro stream de plugin en la pierna RX hace fallar la trama siguiente. Una trama que el enrutado rechaza se reproduce igual a los hotspots del MASTER, con un WARNING por stream. El terminador libera el slot. La voz privada solo se puede enviar como respuesta a una [llamada privada que atiende el plugin](#atender-llamadas-privadas).
+La voz de grupo se enruta **como un anuncio programado** (PTT sintético en el mismo MASTER): por los puentes del TG, OpenBridge incluidos, y a los hotspots de ese MASTER. La voz enrutada puede igual tomar la pierna TX del slot (cada hotspot se queda con el stream que oye primero); solo una radio que habla en el mismo talkgroup, u otro stream de plugin en el slot, hace fallar la trama siguiente. Un hotspot en otro talkgroup no: cada hotspot tiene su propio canal de RF. Una trama que el enrutado rechaza se reproduce igual a los hotspots del MASTER, con un WARNING por stream. El terminador libera el slot. La voz privada solo se puede enviar como respuesta a una [llamada privada que atiende el plugin](#atender-llamadas-privadas).
 
 El ritmo (unos 60 ms por ráfaga) lo marca el plugin, por ejemplo con `call_later`.
 

@@ -185,7 +185,9 @@ def test_the_master_slot_is_held_while_it_plays_and_freed_by_the_terminator() ->
 def test_a_radio_talking_on_the_slot_stops_the_beacon() -> None:
     sc, ingress, local = _voice_scenario()
     slot = sc.protocols["SYSTEM"].STATUS[2]
-    slot.update(RX_TYPE=HBPF_SLT_VHEAD, RX_TIME=sc.clock.time() + 0.06, RX_STREAM_ID=b"\x01\x01\x01\x01")
+    slot.update(
+        RX_TYPE=HBPF_SLT_VHEAD, RX_TIME=sc.clock.time() + 0.06, RX_STREAM_ID=b"\x01\x01\x01\x01", RX_TGID=bytes_3(TG)
+    )
     assert _play(sc, ingress, _beacon()[:1]) == [False]
     assert sc.capture.for_system("SYSTEM-B") == [] and local == []
 
@@ -238,7 +240,9 @@ def test_a_beacon_cut_by_a_radio_still_ends_on_the_monitor() -> None:
                             clock=sc.clock.time, send_routing_event=events.append)
     frames = _beacon()
     _play(sc, ingress, frames[:3])
-    sc.protocols["SYSTEM"].STATUS[2].update(RX_TYPE=HBPF_SLT_VHEAD, RX_TIME=sc.clock.time() + 0.06, RX_STREAM_ID=b"\x09" * 4)
+    sc.protocols["SYSTEM"].STATUS[2].update(
+        RX_TYPE=HBPF_SLT_VHEAD, RX_TIME=sc.clock.time() + 0.06, RX_STREAM_ID=b"\x09" * 4, RX_PEER=RADIO_HOTSPOT
+    )
     assert _play(sc, ingress, frames[3:4]) == [False]
     assert sum(e.startswith("GROUP VOICE,END,TX,SYSTEM,") for e in events) == 1
     slot = sc.protocols["SYSTEM"].STATUS[2]

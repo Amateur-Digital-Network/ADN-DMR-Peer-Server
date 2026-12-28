@@ -134,7 +134,7 @@ How the server treats them:
 | OpenBridge / `DATA-GATEWAY` | No fan-out: plugin frames stay on this server |
 | Events | Reach plugins with `is_synthetic=True`, so a plugin can ignore its own frames |
 
-Group voice is routed **like a scheduled announcement** (synthetic PTT on the same MASTER): through the TG's bridges, OpenBridge legs included, and to the hotspots of that MASTER. Routed voice may still take the slot's TX leg (each hotspot keeps the stream it hears first); only a radio or another plugin stream on the RX leg makes the next frame fail. A frame routing refuses is still played to the MASTER's hotspots, with one WARNING per stream. The terminator frees the slot. Private voice can only be sent as the reply to a [private call the plugin answers](#answering-private-calls).
+Group voice is routed **like a scheduled announcement** (synthetic PTT on the same MASTER): through the TG's bridges, OpenBridge legs included, and to the hotspots of that MASTER. Routed voice may still take the slot's TX leg (each hotspot keeps the stream it hears first); only a radio talking on the same talkgroup, or another plugin stream on the slot, makes the next frame fail. A hotspot on another talkgroup does not: each hotspot has its own RF channel. A frame routing refuses is still played to the MASTER's hotspots, with one WARNING per stream. The terminator frees the slot. Private voice can only be sent as the reply to a [private call the plugin answers](#answering-private-calls).
 
 Pacing (about 60 ms per burst) is the plugin's job, e.g. with `call_later`.
 
