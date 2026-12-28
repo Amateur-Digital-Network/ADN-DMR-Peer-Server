@@ -57,8 +57,8 @@ def _long_voice_recording(
 
 
 @pytest.mark.behavior
-def test_prepare_playback_preserves_source_seq_past_255_packets() -> None:
-    """Regression: long QSO keeps source seq; new stream segment when seq byte wraps."""
+def test_prepare_playback_renumbers_seq_past_255_packets() -> None:
+    """Regression: long QSO keeps one stream; seq counts on and wraps 255 -> 0."""
     pb = PlaybackUseCases("ECHO", call_later=noop_call_later)
     base = PacketSpec(dst_id=9990, stream_id=0x55555555, slot=2)
     recorded = _long_voice_recording(base, burst_count=500)
@@ -66,27 +66,15 @@ def test_prepare_playback_preserves_source_seq_past_255_packets() -> None:
 
     out = pb._prepare_playback_packets(recorded)
 
-    assert len(out) == len(recorded) + 1  # synthetic VHEAD at seq wrap
-    assert len({p[16:20] for p in out}) >= 2
-
-    def seq_trace(packets: list[bytes], *, skip_mid_vhead: bool) -> list[int]:
-        trace: list[int] = []
-        for i, pkt in enumerate(packets):
-            if skip_mid_vhead and i > 0 and pb._packet_is_vhead(pkt):
-                continue
-            trace.append(pkt[4])
-        return trace
-
-    rec_seqs = seq_trace(recorded, skip_mid_vhead=True)
-    out_seqs = seq_trace(out, skip_mid_vhead=False)
-    wrap_at = next(i for i in range(1, len(rec_seqs)) if rec_seqs[i] < rec_seqs[i - 1])
-    assert out_seqs == rec_seqs[: wrap_at + 1] + [rec_seqs[0]] + rec_seqs[wrap_at + 1 :]
+    assert len(out) == len(recorded)
+    assert {p[16:20] for p in out} == {bytes_4(0x77777777)}
+    assert [p[4] for p in out] == [(recorded[0][4] + i) & 0xFF for i in range(len(out))]
     assert recorded[256][4] == 0
 
 
 @pytest.mark.behavior
-def test_start_playback_sends_preserved_seq_over_30s_recording() -> None:
-    """End-to-end: ~500 bursts @ 60ms ≈ 30s; replay seq on wire must match recording."""
+def test_start_playback_sends_contiguous_seq_over_30s_recording() -> None:
+    """End-to-end: ~500 bursts @ 60ms ≈ 30s; replay seq on wire counts on by one."""
     proto = FakePlaybackProtocol()
     call_later, scheduled = make_capture_call_later()
     pb = PlaybackUseCases("ECHO", call_later=call_later, get_protocol=lambda: proto)
@@ -96,7 +84,7 @@ def test_start_playback_sends_preserved_seq_over_30s_recording() -> None:
 
     pb._playback_stream_id = bytes_4(0x77777777)
     out = pb._prepare_playback_packets(recorded)
-    assert len(out) == len(recorded) + 1
+    assert len(out) == len(recorded)
 
     pb._playback_packets = out
     pb._playback_index = 0
@@ -107,6 +95,7 @@ def test_start_playback_sends_preserved_seq_over_30s_recording() -> None:
         fn(*args)
 
     assert len(proto.sent) == len(out)
+    assert [p[4] for p in proto.sent] == [(recorded[0][4] + i) & 0xFF for i in range(len(out))]
 
 
 def test_recording_rekey_does_not_store_second_vhead() -> None:
@@ -139,7 +128,7 @@ def test_recording_rekey_does_not_store_second_vhead() -> None:
     assert pb._record_stream == rekey.data()[16:20]
 
 
-def test_prepare_playback_skips_mid_call_vhead_and_preserves_seq() -> None:
+def test_prepare_playback_skips_mid_call_vhead_and_keeps_seq_contiguous() -> None:
     pb = PlaybackUseCases("ECHO", call_later=noop_call_later)
     base = PacketSpec(dst_id=9990, stream_id=0x33333333, slot=2)
     rekey = PacketSpec(dst_id=9990, stream_id=0x44444444, slot=2)
@@ -147,18 +136,15 @@ def test_prepare_playback_skips_mid_call_vhead_and_preserves_seq() -> None:
         DeterministicScenario.voice_head_spec(base).data(),
         DeterministicScenario.voice_burst_spec(base, seq=1, dtype_vseq=1).data(),
         DeterministicScenario.voice_head_spec(rekey).data(),
-        DeterministicScenario.voice_burst_spec(rekey, seq=2, dtype_vseq=2).data(),
-        DeterministicScenario.voice_term_spec(rekey, seq=3).data(),
+        DeterministicScenario.voice_burst_spec(rekey, seq=7, dtype_vseq=2).data(),
+        DeterministicScenario.voice_term_spec(rekey, seq=8).data(),
     ]
 
     out = pb._prepare_playback_packets(recorded)
 
     assert len(out) == 4
-    # Mid-call VHEAD (recorded[2]) dropped; source seq preserved (legacy playback.py).
-    assert out[0][4] == recorded[0][4]
-    assert out[1][4] == recorded[1][4]
-    assert out[2][4] == recorded[3][4]
-    assert out[3][4] == recorded[4][4]
+    # Mid-call VHEAD (recorded[2]) dropped; seq counts on from the first packet.
+    assert [p[4] for p in out] == [recorded[0][4] + i for i in range(4)]
     mid_vheads = sum(
         1
         for pkt in out[1:]
