@@ -997,6 +997,9 @@ class HBPProtocol(DatagramProtocol):
                 self._log_downlink_drop_once(_peer, route_pkt, peer)
                 return
             _packet = b"".join([route_pkt[:11], _peer, route_pkt[15:]])
+            if len(_packet) in (53, 54):
+                # No BER/RSSI octets from the source client: send zeros, as routed group voice does.
+                _packet = _packet.ljust(55, b"\x00")
             ctx = self._downlink_ctx()
             if isinstance(peer, dict):
                 # Pass the packet's own (already-decided) slot explicitly --
