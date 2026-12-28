@@ -39,6 +39,11 @@ from ..domain.send import GROUP_VOICE, UNIT_DATA, parse_dmrd_header, plugin_fram
 logger = logging.getLogger(__name__)
 
 _SILENT_STREAM_S = 1.0
+# What routing keeps per stream on a slot row besides RX_*: packet control and uplink suppression.
+_STREAM_KEYS = frozenset({
+    "packets", "loss", "crcs", "LOOPLOG", "LAST", "lastSeq", "lastSeqTime", "lastData",
+    "_bcsq", "_suppress_uplink", "_silent_activation_tg", "_uplink_resumed",
+})
 
 
 class PluginIngress:
@@ -52,10 +57,10 @@ class PluginIngress:
     for a hotspot's frame (RX_STREAM_ID, RX_LC, RX_RFS, RX_TGID, RX_TYPE, RX_TIME…): routing
     then knows the stream it is continuing and the LC it carries. The terminator frees the slot.
 
-    As with the core announcements, only a radio or another stream on the slot's RX leg
-    makes a frame fail, which tells the plugin to stop. Routed voice on the TX leg does
-    not (each hotspot keeps the stream it hears first), and a frame routing refuses is
-    still played to the MASTER's hotspots.
+    Only a radio on the same talkgroup or another plugin stream on the slot makes a frame
+    fail, which tells the plugin to stop. Routed voice on the TX leg does not (each hotspot
+    keeps the stream it hears first), and a frame routing refuses is still played to the
+    MASTER's hotspots.
     """
 
     def __init__(
@@ -75,6 +80,8 @@ class PluginIngress:
         self._send_routing_event = send_routing_event
         # Plugin voice streams on air: stream_id -> [master, slot, tg, rf_src, start, last frame, refusal logged].
         self._on_air: dict[bytes, list[Any]] = {}
+        # Slot row of each of those streams, for when a hotspot's call holds the shared one.
+        self._rows: dict[bytes, dict[str, Any]] = {}
 
     def set_routing(self, routing: Any) -> None:
         """Bootstrap builds the plugin manager before routing; routing is set before any load."""
@@ -146,13 +153,23 @@ class PluginIngress:
         slot = getattr(proto, "STATUS", {}).get(header.slot) if proto is not None else None
         if slot is None:
             return False
-        if _rx_taken(slot, header.stream_id, now):
+        if self._other_plugin_on(master, header, now) or _tg_taken(slot, header, server_id, now):
             self._release(slot, header.stream_id)
             self._off_air(header.stream_id, now)
             return False
-        routed = self._route(master, pkt, now, server_id, plugin) is True
-        if routed:
-            _record_rx(slot, header, pkt, server_id, now)
+        # Each hotspot of the MASTER has its own RF channel, so a call on another TG does not stop
+        # this stream; but both use one row, and sequence control would drop the caller's frames.
+        hotspot_row = _row(slot) if _rx_taken(slot, header.stream_id, now) else None
+        if slot.get("RX_STREAM_ID") != header.stream_id and header.stream_id in self._rows:
+            _set_row(slot, self._rows[header.stream_id])
+        try:
+            routed = self._route(master, pkt, now, server_id, plugin) is True
+            if routed:
+                _record_rx(slot, header, pkt, server_id, now)
+            self._rows[header.stream_id] = _row(slot)
+        finally:
+            if hotspot_row is not None:
+                _set_row(slot, hotspot_row)
         self._send_local(master, pkt)
         if header.stream_id not in self._on_air:
             self._on_air_start(master, header, now)
@@ -165,6 +182,12 @@ class PluginIngress:
         if is_term:
             self._off_air(header.stream_id, now)
         return True
+
+    def _other_plugin_on(self, master: str, header: Any, now: float) -> bool:
+        return any(
+            stream_id != header.stream_id and entry[0] == master and entry[1] == header.slot and now - entry[5] < STREAM_TO
+            for stream_id, entry in self._on_air.items()
+        )
 
     def _on_air_start(self, master: str, header: Any, now: float) -> None:
         """Monitor TX on the MASTER itself: its hotspots hear the stream, which no bridge leg reports."""
@@ -184,6 +207,7 @@ class PluginIngress:
                 self._off_air(stream_id, entry[5])
 
     def _off_air(self, stream_id: bytes, now: float) -> None:
+        self._rows.pop(stream_id, None)
         entry = self._on_air.pop(stream_id, None)
         if entry is not None:
             master, slot, tg, rf_src, start = entry[:5]
@@ -219,6 +243,29 @@ def _rx_taken(slot: dict[str, Any], stream_id: bytes, now: float) -> bool:
     if rx_type is None or rx_type == HBPF_SLT_VTERM or slot.get("RX_STREAM_ID") == stream_id:
         return False
     return now - float(slot.get("RX_TIME", 0) or 0) < STREAM_TO
+
+
+def _tg_taken(slot: dict[str, Any], header: Any, server_id: bytes, now: float) -> bool:
+    """A radio is talking on the stream's own talkgroup on this slot."""
+    if _rx_taken(slot, header.stream_id, now):
+        # A suppressed uplink only writes its stream ID, so the rest of the row can still be this
+        # stream's own (RX_PEER tells); its talkgroup is the one it activated.
+        if slot.get("_suppress_uplink"):
+            if slot.get("_silent_activation_tg") == int_id(header.dst_id):
+                return True
+        elif slot.get("RX_TGID") == header.dst_id and slot.get("RX_PEER") != server_id:
+            return True
+    return any(e[2] == header.dst_id and now - e[4] < STREAM_TO for e in (slot.get("RX_STREAMS") or {}).values())
+
+
+def _row(slot: dict[str, Any]) -> dict[str, Any]:
+    return {k: v for k, v in slot.items() if k in _STREAM_KEYS or (k.startswith("RX_") and k != "RX_STREAMS")}
+
+
+def _set_row(slot: dict[str, Any], row: dict[str, Any]) -> None:
+    for key in _row(slot):
+        del slot[key]
+    slot.update(row)
 
 
 def _record_rx(slot: dict[str, Any], header: Any, pkt: bytes, peer_id: bytes, now: float) -> None:
