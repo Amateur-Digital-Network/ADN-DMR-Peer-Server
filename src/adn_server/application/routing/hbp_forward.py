@@ -274,6 +274,9 @@ class HbpForwardMixin:
             _slot_st.pop("_silent_activation_tg", None)
             _slot_st["_uplink_resumed"] = True
             _slot_st["RX_START"] = pkt_time
+            # The rate check divides packets by the time since RX_START: count both from here.
+            _slot_st["packets"] = 0
+            _slot_st["loss"] = 0
             _slot_st["RX_LC"] = LC_OPT + dst_id + rf_src
             self._clear_silent_activation_log(system_name, peer_id, dst_id)
             logger.info(
