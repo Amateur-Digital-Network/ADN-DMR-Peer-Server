@@ -1655,6 +1655,9 @@ class HBPProtocol(DatagramProtocol):
                         )
                         _repeat_tail = b"".join([_data[15:20], _dmrpkt_out, _data[53:]])
                     _repeat_pkt = b"".join([_data[:11], _peer_id, _repeat_tail])
+                    if len(_repeat_pkt) in (53, 54):
+                        # No BER/RSSI octets from this client: send zeros, as routed voice does.
+                        _repeat_pkt = _repeat_pkt.ljust(55, b"\x00")
                     if _call_type == "unit":
                         _pvt_targets = self._pvt_repeat_targets(_dst_id)
                         # Unit data (CSBK / data header / data blocks: GPS, ARS, SMS) to an ID never
