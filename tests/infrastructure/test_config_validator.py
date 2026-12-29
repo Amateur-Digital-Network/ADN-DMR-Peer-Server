@@ -132,6 +132,22 @@ def test_rejects_other_loop_guard_values(value) -> None:
     assert "SYSTEMS.BRIDGE.LOOP_GUARD: expected true, false or \"log\"" in str(exc.value)
 
 
+@pytest.mark.parametrize("value", [True, False, "log"])
+def test_accepts_drop_encrypted_values(value) -> None:
+    config = _minimal_config()
+    config["SYSTEMS"] = {"LINK": {"MODE": "PEER", "DROP_ENCRYPTED": value}}
+    validate_config(config)
+
+
+@pytest.mark.parametrize(("mode", "value"), [("PEER", "yes"), ("PEER", 1), ("OPENBRIDGE", True)])
+def test_rejects_other_drop_encrypted_values(mode, value) -> None:
+    config = _minimal_config()
+    config["SYSTEMS"] = {"LINK": {"MODE": mode, "DROP_ENCRYPTED": value}}
+    with pytest.raises(ConfigError) as exc:
+        validate_config(config)
+    assert "SYSTEMS.LINK.DROP_ENCRYPTED" in str(exc.value)
+
+
 @pytest.mark.parametrize("hold", [0, -1, 2, 2.0, 3.5, "1"])
 def test_rejects_bad_loop_guard_hold(hold) -> None:
     with pytest.raises(ConfigError) as exc:

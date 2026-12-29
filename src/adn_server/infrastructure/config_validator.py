@@ -400,6 +400,16 @@ def _validate_system(name: str, sys_cfg: dict[str, Any], errors: list[str]) -> N
         errors.append(
             f"{prefix}.LOOP_GUARD: expected true, false or \"log\", got {sys_cfg['LOOP_GUARD']!r}."
         )
+    if "DROP_ENCRYPTED" in sys_cfg:
+        if mode == "OPENBRIDGE":
+            errors.append(
+                f"{prefix}.DROP_ENCRYPTED: not supported on OPENBRIDGE (each server decides for "
+                "its own hotspots); remove it."
+            )
+        elif not (isinstance(sys_cfg["DROP_ENCRYPTED"], bool) or sys_cfg["DROP_ENCRYPTED"] == "log"):
+            errors.append(
+                f"{prefix}.DROP_ENCRYPTED: expected true, false or \"log\", got {sys_cfg['DROP_ENCRYPTED']!r}."
+            )
     for key in (
         "PORT",
         "MASTER_PORT",
