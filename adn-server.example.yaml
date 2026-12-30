@@ -167,6 +167,9 @@ SYSTEMS:
     # true (default) drops it, log only writes a *LoopGuard* line and lets it through,
     # false skips the check. Stream-ID loop control, HOPS and BCSQ always apply.
     LOOP_GUARD: true
+    # Encrypted voice from the hotspots of this system (heard as noise without the key).
+    # false (default) lets it through, true drops the call, log only writes an *Encrypted* line.
+    DROP_ENCRYPTED: false
     # Answer a hotspot's TG / ID 4000 with its link status, to that hotspot only (default true)
     TG4000_VOICE: true
 

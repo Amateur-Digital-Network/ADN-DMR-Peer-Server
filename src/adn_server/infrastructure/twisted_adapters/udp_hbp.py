@@ -78,6 +78,7 @@ from ...application.routing.helpers import (
     tg4000_reset_on_vhead,
     track_rx_stream,
 )
+from ...application.routing.encrypted_calls import ENCRYPTED_DROP, ENCRYPTED_OFF, EncryptedCalls
 from ...application.routing.peer_downlink_index import (
     build_peer_downlink_index,
     cached_peer_static_tgs,
@@ -286,6 +287,7 @@ class HBPProtocol(DatagramProtocol):
         self._config = config.get("SYSTEMS", {}).get(system_name, {})
         # SUB_MAP_LEARN, decided once per config (ingress checks it on every frame)
         self._learns_sub_map = system_learns_sub_map(self._config)
+        self._encrypted_calls = EncryptedCalls(self._config)
         self._obp_policy_cache: tuple[Any, BridgePolicy] | None = None
         self._peer_mesh_config_cache: PeerMeshConfig | None = None
         if self._config.get("MODE") == "OPENBRIDGE":
@@ -376,6 +378,7 @@ class HBPProtocol(DatagramProtocol):
         if sys_cfg.get("MODE") == "PEER":
             self._peer_login = self._new_peer_login()  # it holds the system dict
         self._learns_sub_map = system_learns_sub_map(sys_cfg)
+        self._encrypted_calls.configure(sys_cfg)
         self._obp_policy_cache = None
         self._peer_mesh_config_cache = None
         if sys_cfg.get("MODE") == "MASTER":
@@ -1490,6 +1493,28 @@ class HBPProtocol(DatagramProtocol):
                 return True
         return False
 
+    def _drops_encrypted(
+        self,
+        peer_id: bytes,
+        rf_src: bytes,
+        dst_id: bytes,
+        slot: int,
+        stream_id: bytes,
+        frame_type: int,
+        dtype_vseq: int,
+        dmrpkt: bytes,
+    ) -> bool:
+        """DROP_ENCRYPTED gate, next to the ACL: a dropped call leaves no call open."""
+        call = self._encrypted_calls.check(stream_id, frame_type, dtype_vseq, dmrpkt, time.time())
+        drop = call.encrypted and not call.closes and self._encrypted_calls.mode == ENCRYPTED_DROP
+        if call.first:
+            logger.info(
+                "(%s) *Encrypted* CALL %s STREAM ID %s PEER %s SUB %s TGID %s TS %s",
+                self._system, "DROPPED" if drop else "RX", int_id(stream_id), int_id(peer_id),
+                int_id(rf_src), int_id(dst_id), slot,
+            )
+        return drop
+
     def _master_datagram_received(self, _data: bytes, _sockaddr: tuple[str, int]) -> None:
         """Direct port of hblink.py master_datagramReceived (lines 888-1146)."""
         _command = _data[:4]
@@ -1537,6 +1562,10 @@ class HBPProtocol(DatagramProtocol):
                 _rx_type_before = self.STATUS.get(_slot, {}).get("RX_TYPE") if _unit_service_dst else None
                 # ACL (legacy order and _laststrid)
                 if self._acl_rejects_dmrd(_rf_src, _dst_id, _slot, _stream_id, _unit_service_dst):
+                    return
+                if self._encrypted_calls.mode != ENCRYPTED_OFF and self._drops_encrypted(
+                    _peer_id, _rf_src, _dst_id, _slot, _stream_id, _frame_type, _dtype_vseq, _data[20:53],
+                ):
                     return
                 # SUB_MAP update (legacy routerHBP.dmrd_received). 4th element
                 # (peer_id) is new — lets same-system private-call repeat target
@@ -2130,6 +2159,10 @@ class HBPProtocol(DatagramProtocol):
                 # Read before this frame updates it: an on-demand request is the VTERM of a live call.
                 _rx_type_before = self.STATUS.get(_slot, {}).get("RX_TYPE") if _unit_service_dst else None
                 if self._acl_rejects_dmrd(_rf_src, _dst_id, _slot, _stream_id, _unit_service_dst):
+                    return
+                if self._encrypted_calls.mode != ENCRYPTED_OFF and self._drops_encrypted(
+                    _peer_id, _rf_src, _dst_id, _slot, _stream_id, _frame_type, _dtype_vseq, _data[20:53],
+                ):
                     return
                 # SUB_MAP update (legacy routerHBP.dmrd_received). 4th element
                 # (peer_id) is new — see the MASTER-mode write site for why.

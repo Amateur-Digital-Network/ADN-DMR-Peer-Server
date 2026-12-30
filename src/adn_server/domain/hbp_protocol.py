@@ -60,6 +60,7 @@ MSTC = b"MSTC"   # peer receives MSTCL as MSTC
 HBPF_VOICE = 0x0
 HBPF_VOICE_SYNC = 0x1
 HBPF_DATA_SYNC = 0x2
+HBPF_SLT_PI = 0x0  # privacy indicator header (TS 102 361-1, 9.3.6)
 HBPF_SLT_VHEAD = 0x1
 HBPF_SLT_VTERM = 0x2
 
