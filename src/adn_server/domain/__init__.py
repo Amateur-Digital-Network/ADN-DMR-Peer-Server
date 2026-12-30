@@ -25,6 +25,7 @@ from .entities import BridgeEntry, StreamState, SystemConfig
 from .errors import ACLError, ConfigError, DomainError
 from .hbp_protocol import (
     HBPF_DATA_SYNC,
+    HBPF_SLT_PI,
     HBPF_SLT_VHEAD,
     HBPF_SLT_VTERM,
     HBPF_VOICE,
@@ -83,6 +84,7 @@ __all__ = [
     "HBPF_VOICE",
     "HBPF_VOICE_SYNC",
     "HBPF_DATA_SYNC",
+    "HBPF_SLT_PI",
     "HBPF_SLT_VHEAD",
     "HBPF_SLT_VTERM",
     "VER",

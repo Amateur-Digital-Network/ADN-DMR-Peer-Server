@@ -1504,10 +1504,10 @@ class HBPProtocol(DatagramProtocol):
         dtype_vseq: int,
         dmrpkt: bytes,
     ) -> bool:
-        """DROP_ENCRYPTED gate, next to the ACL: a dropped call leaves no state behind."""
-        encrypted, first = self._encrypted_calls.check(stream_id, frame_type, dtype_vseq, dmrpkt)
-        drop = encrypted and self._encrypted_calls.mode == ENCRYPTED_DROP
-        if first:
+        """DROP_ENCRYPTED gate, next to the ACL: a dropped call leaves no call open."""
+        call = self._encrypted_calls.check(stream_id, frame_type, dtype_vseq, dmrpkt, time.time())
+        drop = call.encrypted and not call.closes and self._encrypted_calls.mode == ENCRYPTED_DROP
+        if call.first:
             logger.info(
                 "(%s) *Encrypted* CALL %s STREAM ID %s PEER %s SUB %s TGID %s TS %s",
                 self._system, "DROPPED" if drop else "RX", int_id(stream_id), int_id(peer_id),

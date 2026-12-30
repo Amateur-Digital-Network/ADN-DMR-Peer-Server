@@ -27,23 +27,22 @@ decrypts anything: a call says it is encrypted in the clear, in two places:
   7.2.1). Motorola and Hytera calls carry it at the same place under their own FID;
 - a PI header (TS 102 361-1), sent after it with the algorithm and key IDs.
 
-``true`` drops the call, ``log`` writes one line per call and lets it through,
-``false`` (default) looks at nothing.
+``true`` drops the call: whole when its voice header says so. When only the PI header
+does, the voice header went out before it, so the terminator goes out too and closes
+the call for whoever got it. ``log`` writes one line per call and lets it
+through, ``false`` (default) looks at nothing.
 """
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, NamedTuple
 
-from ...domain import HBPF_DATA_SYNC, HBPF_SLT_VHEAD
+from ...domain import HBPF_DATA_SYNC, HBPF_SLT_PI, HBPF_SLT_VHEAD, HBPF_SLT_VTERM
 from ...domain.dmr import decode
 
 ENCRYPTED_OFF = "off"
 ENCRYPTED_LOG = "log"
 ENCRYPTED_DROP = "drop"
-
-# Data type of a PI header burst (TS 102 361-1, 9.3.6)
-SLT_PI_HEADER = 0x0
 
 _FLCO_VOICE = (0x00, 0x03)  # group, unit to unit
 _FID_VOICE = (0x00, 0x10, 0x68)  # standard, Motorola, Hytera: same LC layout
@@ -51,6 +50,8 @@ _OPTION_PRIVACY = 0x40
 
 # Streams remembered per system: calls live at once, on a MASTER with many hotspots
 _MAX_STREAMS = 256
+# Seconds without a packet before a stream is forgotten: IDs come back, on clear calls too
+_STREAM_TIMEOUT = 60.0
 
 
 def drop_encrypted_mode(sys_cfg: dict[str, Any] | None) -> str:
@@ -73,11 +74,24 @@ def lc_is_encrypted(lc: bytes) -> bool:
     )
 
 
+class EncryptedCheck(NamedTuple):
+    """What a voice frame is to ``DROP_ENCRYPTED``."""
+
+    encrypted: bool  # it belongs to an encrypted call
+    first: bool = False  # the call was found out with this frame: once per call, to log it
+    closes: bool = False  # the terminator of a call whose voice header went out
+
+
+class _Stream(NamedTuple):
+    last: float  # time of the last packet
+    head_out: bool  # found out by the PI header: the voice header had gone out
+
+
 class EncryptedCalls:
     """The encrypted streams entering through one system."""
 
     def __init__(self, sys_cfg: dict[str, Any] | None = None) -> None:
-        self._streams: dict[bytes, None] = {}
+        self._streams: dict[bytes, _Stream] = {}
         self.configure(sys_cfg)
 
     def configure(self, sys_cfg: dict[str, Any] | None) -> None:
@@ -86,23 +100,23 @@ class EncryptedCalls:
         if self.mode == ENCRYPTED_OFF:
             self._streams.clear()
 
-    def check(self, stream_id: bytes, frame_type: int, dtype_vseq: int, dmrpkt: bytes) -> tuple[bool, bool]:
-        """``(encrypted, first)`` for a voice frame; ``first`` once per stream, to log it."""
-        if frame_type == HBPF_DATA_SYNC and dtype_vseq in (HBPF_SLT_VHEAD, SLT_PI_HEADER):
-            if dtype_vseq == SLT_PI_HEADER or self._head_is_encrypted(dmrpkt):
-                if stream_id in self._streams:
-                    return True, False
-                if len(self._streams) >= _MAX_STREAMS:
-                    self._streams.pop(next(iter(self._streams)))
-                self._streams[stream_id] = None
-                return True, True
-        return stream_id in self._streams, False
+    def check(
+        self, stream_id: bytes, frame_type: int, dtype_vseq: int, dmrpkt: bytes, now: float
+    ) -> EncryptedCheck:
+        """Look at a voice frame received at ``now``."""
+        sync = frame_type == HBPF_DATA_SYNC
+        stream = self._streams.pop(stream_id, None)  # put back last: the first one is the quietest
+        if stream and now - stream.last <= _STREAM_TIMEOUT:
+            self._streams[stream_id] = stream._replace(last=now)
+            return EncryptedCheck(True, closes=stream.head_out and sync and dtype_vseq == HBPF_SLT_VTERM)
+        by_pi = sync and dtype_vseq == HBPF_SLT_PI
+        if not by_pi and not (sync and dtype_vseq == HBPF_SLT_VHEAD and self._head_is_encrypted(dmrpkt)):
+            return EncryptedCheck(False)
+        if len(self._streams) >= _MAX_STREAMS:
+            self._streams.pop(next(iter(self._streams)))
+        self._streams[stream_id] = _Stream(now, head_out=by_pi)
+        return EncryptedCheck(True, first=True)
 
     @staticmethod
     def _head_is_encrypted(dmrpkt: bytes) -> bool:
-        if len(dmrpkt) < 33:
-            return False
-        try:
-            return lc_is_encrypted(decode.voice_head_term(dmrpkt)["LC"])
-        except Exception:  # a damaged header says nothing; the PI header may
-            return False
+        return len(dmrpkt) >= 33 and lc_is_encrypted(decode.voice_head_term(dmrpkt)["LC"])

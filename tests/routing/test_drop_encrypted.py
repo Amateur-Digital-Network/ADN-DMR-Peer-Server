@@ -33,7 +33,9 @@ from tests.support.hbp_repeat_stack import RecordingTransport, build_hbp_repeat_
 
 from adn_server.application.routing.encrypted_calls import (
     _MAX_STREAMS,
+    _STREAM_TIMEOUT,
     EncryptedCalls,
+    EncryptedCheck,
     drop_encrypted_mode,
     lc_is_encrypted,
 )
@@ -133,8 +135,22 @@ def test_drop_stops_the_whole_call_and_leaves_no_state(call_type: str, caplog: p
 
 def test_pi_header_alone_is_enough() -> None:
     stack = _stack(True)
-    # the header lost its privacy bit on the way: it went out, nothing after the PI header does
-    assert _heard(stack, _call(0x61000004, _CLEAR, pi=True)) == 1
+    # the header lost its privacy bit on the way and went out: so does the terminator, nothing in between
+    packets = _call(0x61000004, _CLEAR, pi=True)
+    assert _heard(stack, packets) == 2
+    assert [d[15] & 0x3F for d in stack.transport.for_addr(_OTHER_ADDR) if d[:4] == b"DMRD"] == [0x21, 0x22]
+
+
+def test_a_call_cut_by_its_pi_header_leaves_the_reply_whole() -> None:
+    stack = _stack(True)
+    _heard(stack, _call(0x6100000C, _CLEAR, pi=True))
+    stack.transport.clear()
+    reply = [_packet(0x6100000D, 2, 1, _head_burst(_CLEAR), peer=_OTHER)]
+    reply += [_packet(0x6100000D, 1 if n == 0 else 0, n, peer=_OTHER) for n in range(6)]
+    reply.append(_packet(0x6100000D, 2, 2, _head_burst(_CLEAR), peer=_OTHER))
+    for p in reply:
+        stack.hbp.datagramReceived(p, _OTHER_ADDR)
+    assert sum(d[:4] == b"DMRD" for d in stack.transport.for_addr(_SRC_ADDR)) == len(reply)
 
 
 def test_clear_call_at_the_same_time_is_untouched() -> None:
@@ -184,7 +200,22 @@ def test_streams_are_bounded_and_damaged_headers_ignored() -> None:
     calls = EncryptedCalls({"DROP_ENCRYPTED": True})
     head = _head_burst(_AES)
     for n in range(_MAX_STREAMS + 10):
-        assert calls.check(bytes_4(n + 1), 2, 1, head) == (True, True)
+        assert calls.check(bytes_4(n + 1), 2, 1, head, 0.0) == EncryptedCheck(True, first=True)
     assert len(calls._streams) == _MAX_STREAMS
-    assert calls.check(bytes_4(_MAX_STREAMS + 10), 0, 3, b"") == (True, False)
-    assert calls.check(b"abcd", 2, 1, head[:10]) == (False, False)
+    assert calls.check(bytes_4(_MAX_STREAMS + 10), 0, 3, b"", 0.0) == EncryptedCheck(True)
+    assert calls.check(b"abcd", 2, 1, head[:10], 0.0) == EncryptedCheck(False)
+    for n in range(256):  # any 33 bytes are a header to the decoder
+        assert calls.check(b"abce", 2, 1, bytes((n * k + k) & 0xFF for k in range(33)), 0.0) is not None
+
+
+def test_a_stream_id_used_again_later_is_another_call() -> None:
+    calls = EncryptedCalls({"DROP_ENCRYPTED": True})
+    secret, clear = _head_burst(_AES), _head_burst(_CLEAR)
+    assert calls.check(b"abcd", 2, 1, secret, 0.0).first
+    # as long as the call has packets it is the same one, however long it takes
+    for n in range(1, 11):
+        assert calls.check(b"abcd", 0, 3, b"", n * (_STREAM_TIMEOUT - 1)) == EncryptedCheck(True)
+    end = 10 * (_STREAM_TIMEOUT - 1)
+    assert calls.check(b"abcd", 2, 1, clear, end + _STREAM_TIMEOUT + 1) == EncryptedCheck(False)
+    assert calls.check(b"abcd", 0, 3, b"", end + _STREAM_TIMEOUT + 2) == EncryptedCheck(False)
+    assert calls.check(b"abcd", 2, 1, secret, end + _STREAM_TIMEOUT + 3).first  # and logged again
